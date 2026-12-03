@@ -11,3 +11,4 @@ anonymous_token
 .env
 IFLOW.md
 precompiled
+.local/

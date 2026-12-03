@@ -2,7 +2,7 @@
  * QQ 音乐：歌手详情、热门歌曲与专辑
  *
  * 歌手以 mid 定位。歌曲与专辑分两个接口取，并行发出；
- * 歌手名优先取专辑列表里的歌手名，取不到时回落到歌曲的歌手名。
+ * 单曲、专辑分别加载，歌手头部允许使用任一成功响应中的资料。
  */
 
 const { qmRequest } = require('../core/request')
@@ -139,19 +139,30 @@ module.exports = async (query = {}) => {
 
   const offset = Math.max(0, Number(query.offset ?? 0) || 0)
   const limit = Math.min(200, Math.max(1, Number(query.limit ?? 50) || 50))
-  const includeAlbums = parseIncludeAlbums(query.includeAlbums)
+  const section =
+    query.section === 'songs' || query.section === 'albums'
+      ? query.section
+      : undefined
+  const includeSongs = section !== 'albums'
+  const includeAlbums =
+    section === 'albums' ||
+    (section !== 'songs' && parseIncludeAlbums(query.includeAlbums))
   const session = readSession(query)
 
   try {
-    const songsPromise = attempt(
-      qmRequest(
-        'musichall.song_list_server',
-        'GetSingerSongList',
-        { singerMid: mid, order: 1, begin: offset, num: limit },
-        { session: session || null },
-      ),
-    )
-    let albumsPromise = Promise.resolve({ ok: true, data: null, error: null })
+    const skipped = Promise.resolve({ ok: true, data: null, error: null })
+    let songsPromise = skipped
+    if (includeSongs) {
+      songsPromise = attempt(
+        qmRequest(
+          'musichall.song_list_server',
+          'GetSingerSongList',
+          { singerMid: mid, order: 1, begin: offset, num: limit },
+          { session: session || null },
+        ),
+      )
+    }
+    let albumsPromise = skipped
     if (includeAlbums) {
       albumsPromise = attempt(
         qmRequest(
@@ -168,52 +179,43 @@ module.exports = async (query = {}) => {
       albumsPromise,
     ])
 
-    // 歌手不存在：专辑接口对不存在的歌手返回 404，歌曲接口则返回空列表
-    if (!albumsOutcome.ok && isSingerNotFound(albumsOutcome.error)) {
-      logger.warn('歌手不存在:', mid)
-      return upstreamError(SINGER_NOT_FOUND_MESSAGE)
-    }
-    if (!songsOutcome.ok) {
-      logger.error(
-        '读取歌手歌曲异常:',
-        songsOutcome.error && songsOutcome.error.message,
-      )
-      return upstreamError(
-        `读取歌手失败: ${(songsOutcome.error && songsOutcome.error.message) || '未知错误'}`,
-      )
-    }
-    if (!albumsOutcome.ok) {
-      logger.error(
-        '读取歌手专辑异常:',
-        albumsOutcome.error && albumsOutcome.error.message,
-      )
-      return upstreamError(
-        `读取歌手失败: ${(albumsOutcome.error && albumsOutcome.error.message) || '未知错误'}`,
-      )
-    }
-
     const songsData = songsOutcome.data
     const albumsData = albumsOutcome.data
 
-    const songs = ((songsData && songsData.songList) || [])
+    const songRows = Array.isArray(songsData?.songList)
+      ? songsData.songList
+      : []
+    const albumRows = Array.isArray(albumsData?.list) ? albumsData.list : []
+    const songs = songRows
       .map((entry) => (entry && entry.songInfo) || null)
       .filter((song) => song && song.mid)
       .map(normalizeSong)
-    const albums = ((albumsData && albumsData.list) || []).map(normalizeAlbum)
+    const albums = albumRows.filter(Boolean).map(normalizeAlbum)
 
     // 歌手名取歌曲条目里与当前 mid 对应的那个歌手名：
     // 合作歌曲的歌手串是「A / B」的组合，直接用会把歌手页显示成不存在的组合歌手
     const matchedSinger = songs
       .map((song) => (song.artists || []).find((singer) => singer.mid === mid))
       .find(Boolean)
+    const name =
+      matchedSinger?.name ||
+      albumsData?.singer_name ||
+      albums.find((album) => album.artist)?.artist ||
+      songs[0]?.artist ||
+      ''
+    const failure = songsOutcome.error ?? albumsOutcome.error
+    if (!name && isSingerNotFound(albumsOutcome.error)) {
+      return upstreamError(SINGER_NOT_FOUND_MESSAGE)
+    }
+    if (failure && (section || !name)) {
+      logger.warn('读取歌手资料失败:', failure.message)
+      return upstreamError(`读取歌手失败: ${failure.message}`)
+    }
 
     return success({
       artist: {
-        mid: (songsData && songsData.singerMid) || mid,
-        name:
-          (matchedSinger && matchedSinger.name) ||
-          (songs.length > 0 ? songs[0].artist : '') ||
-          (albums.length > 0 ? albums[0].artist : ''),
+        mid: songsData?.singerMid || albumsData?.singer_mid || mid,
+        name,
         songCount: (songsData && songsData.totalNum) ?? songs.length,
         albumCount: (albumsData && albumsData.total) ?? albums.length,
       },
