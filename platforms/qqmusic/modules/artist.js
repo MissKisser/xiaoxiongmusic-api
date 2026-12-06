@@ -207,6 +207,16 @@ module.exports = async (query = {}) => {
     if (!name && isSingerNotFound(albumsOutcome.error)) {
       return upstreamError(SINGER_NOT_FOUND_MESSAGE)
     }
+    // 上游对无效 mid 静默返回空列表（业务码仍是 0），
+    // 只取单曲分区时不请求专辑接口，没有 404 信号可依据，
+    // 这里按「本次请求的数据线全空」判定 mid 无效，避免静默空数据。
+    const requestedEmpty =
+      (includeSongs ? songs.length === 0 : true) &&
+      (includeAlbums ? albums.length === 0 : true)
+    if (!failure && requestedEmpty && !name) {
+      logger.warn('歌手不存在或 mid 无效:', mid)
+      return upstreamError(SINGER_NOT_FOUND_MESSAGE)
+    }
     if (failure && (section || !name)) {
       logger.warn('读取歌手资料失败:', failure.message)
       return upstreamError(`读取歌手失败: ${failure.message}`)

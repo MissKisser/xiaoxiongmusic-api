@@ -106,6 +106,22 @@ const pickCover = (track, info) => {
 }
 
 /**
+ * 归一化歌曲条目里的歌手
+ *
+ * 上游 `singer[]` 同时给出歌手号与歌手主键，两者都要透传：
+ * 歌手主键是歌手页唯一的平台内定位依据，只给名字时
+ * 歌手页拿不到定位键，只能退化成派生 id，查询必然落空。
+ * @param {unknown} singers 上游歌手数组
+ * @returns {Array<{ id: string, mid: string, name: string }>} 归一化后的歌手数组
+ */
+const normalizeSongSingers = (singers) =>
+  (Array.isArray(singers) ? singers : []).map((singer) => ({
+    id: String((singer && singer.id) ?? ''),
+    mid: String((singer && singer.mid) ?? ''),
+    name: String((singer && singer.name) ?? ''),
+  }))
+
+/**
  * 取专辑名
  *
  * 专辑可能是对象也可能是字符串；对象里没有名字时只能退到空串，
@@ -164,6 +180,7 @@ module.exports = async (query = {}) => {
         .map((item) => item.name ?? '')
         .filter(Boolean)
         .join(' / '),
+      artists: normalizeSongSingers(track.singer),
       album: pickAlbumName(track.album),
       duration: (track.interval ?? 0) * 1000,
       cover: pickCover(track, data && data.info),
