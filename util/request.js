@@ -3,23 +3,26 @@ const encrypt = require('./crypto')
 const CryptoJS = require('crypto-js')
 const { default: axios } = require('axios')
 const logger = require('./logger')
-const { PacProxyAgent } = require('pac-proxy-agent')
+const nodeCrypto = require('crypto')
 const http = require('http')
 const https = require('https')
-const tunnel = require('tunnel')
-const fs = require('fs')
-const path = require('path')
-const tmpPath = require('os').tmpdir()
 const {
   cookieToJson,
   cookieObjToString,
-  getCookieHeader,
   hasCookie,
   toBoolean,
   generateRandomChineseIP,
 } = require('./index')
-const { URLSearchParams, URL } = require('url')
+const { URLSearchParams } = require('url')
 const { APP_CONF } = require('./config.json')
+const {
+  assertAllowedTargetUrl,
+  assertSafeRequestUri,
+  normalizeAllowedDomain,
+  normalizeCrypto,
+  sanitizeRequestHeaders,
+} = require('./security')
+const { readPrivateFileSync } = require('./privateTmp')
 const { loadNeapiKey } = require('./neapiKey')
 const {
   getToken: antiCheatTokenV2,
@@ -30,28 +33,23 @@ const {
 const registerNeapikey = require('../module/register_neapikey')
 
 // 预先读取匿名token并缓存
-const anonymous_token = fs.readFileSync(
-  path.resolve(tmpPath, './anonymous_token'),
-  'utf-8',
-)
-const xeapiPublicKeyPath = path.resolve(tmpPath, './xeapi_public_key')
+const anonymous_token = readPrivateFileSync('anonymous_token') || ''
 let xeapi_public_key = null
 const loadXeapiPublicKey = () => {
-  if (!xeapi_public_key && fs.existsSync(xeapiPublicKeyPath)) {
-    try {
-      xeapi_public_key = JSON.parse(
-        fs.readFileSync(xeapiPublicKeyPath, 'utf-8'),
-      )
-    } catch (error) {
-      console.log('[ERR]', error)
+  if (!xeapi_public_key) {
+    const content = readPrivateFileSync('xeapi_public_key')
+    if (content) {
+      try {
+        xeapi_public_key = JSON.parse(content)
+      } catch (error) {
+        logger.error('[ERR]', error.message)
+      }
     }
   }
   return xeapi_public_key
 }
 
 // 预先绑定常用函数和常量
-const floor = Math.floor
-const random = Math.random
 const now = Date.now
 const keys = Object.keys
 const stringify = JSON.stringify
@@ -67,7 +65,7 @@ const createHttpsAgent = () => new https.Agent({ keepAlive: true })
 const WNMCID = (function () {
   let randomString = ''
   for (let i = 0; i < 6; i++) {
-    randomString += characters.charAt(floor(random() * charactersLength))
+    randomString += characters.charAt(nodeCrypto.randomInt(0, charactersLength))
   }
   return `${randomString}.${now().toString()}.01.0`
 })()
@@ -81,7 +79,12 @@ let neapiRefreshing = null
 const refreshNeapiKey = (version) => {
   if (!neapiRefreshing) {
     neapiRefreshing = registerNeapikey({ version, behavior: 'update' }, null)
-      .catch((error) => console.log('[ERR]', error))
+      .catch((error) =>
+        logger.error(
+          '[ERR]',
+          error && error.message ? error.message : String(error),
+        ),
+      )
       .finally(() => {
         neapiRefreshing = null
       })
@@ -210,12 +213,24 @@ const createHeaderCookie = (header) => {
 
 // requestId生成
 const generateRequestId = () => {
-  return `${now()}_${floor(random() * 1000)
-    .toString()
-    .padStart(4, '0')}`
+  return `${now()}_${nodeCrypto.randomInt(0, 1000).toString().padStart(4, '0')}`
 }
 
-const createRequest = async (uri, data, options) => {
+/**
+ * 仅提取错误应答的状态码与业务码，避免响应体及 Cookie 进入日志。
+ *
+ * @param {any} answer 请求应答对象
+ * @returns {{ status: number|undefined, code: any }} 日志摘要
+ */
+const summarizeAnswerForLog = (answer) => ({
+  status: answer && answer.status,
+  code: answer && answer.body ? answer.body.code : undefined,
+})
+
+const createRequest = async (uri, data, options = {}) => {
+  assertSafeRequestUri(uri)
+  const requestedCrypto = normalizeCrypto(options.crypto)
+  const domainOverride = normalizeAllowedDomain(options.domain)
   let token = ''
   switch (options.checkToken) {
     case 'v2':
@@ -230,11 +245,11 @@ const createRequest = async (uri, data, options) => {
 
   return new Promise((resolve, reject) => {
     // 变量声明和初始化
-    const headers = options.headers ? { ...options.headers } : {}
-    const ip = options.realIP || options.ip || ''
+    const headers = sanitizeRequestHeaders(options.headers)
+    const ip = typeof options.ip === 'string' ? options.ip : ''
 
     // 加密方式选择
-    let crypto = options.crypto
+    let crypto = requestedCrypto
     if (crypto === '') {
       crypto = APP_CONF.encrypt ? 'eapi' : 'api'
     }
@@ -245,9 +260,7 @@ const createRequest = async (uri, data, options) => {
       headers['X-Forwarded-For'] = ip
     }
 
-    let cookie = hasCookie(options.cookie)
-      ? options.cookie
-      : getCookieHeader(options.headers)
+    let cookie = hasCookie(options.cookie) ? options.cookie : {}
     if (!hasCookie(cookie)) cookie = {}
     if (typeof cookie === 'string') {
       cookie = cookieToJson(cookie)
@@ -276,14 +289,14 @@ const createRequest = async (uri, data, options) => {
     // 根据加密方式处理
     switch (crypto) {
       case 'weapi':
-        headers['Referer'] = options.domain || DOMAIN
+        headers['Referer'] = domainOverride || DOMAIN
         headers['User-Agent'] = options.ua || chooseUserAgent('weapi')
         data.csrf_token = csrfToken
         if (options.checkToken) {
           headers['X-antiCheatToken'] = token
         }
         encryptData = encrypt.weapi(data)
-        url = (options.domain || DOMAIN) + '/weapi/' + uri.substr(5)
+        url = (domainOverride || DOMAIN) + '/weapi/' + uri.substr(5)
         break
 
       case 'linuxapi':
@@ -291,10 +304,10 @@ const createRequest = async (uri, data, options) => {
           options.ua || chooseUserAgent('linuxapi', 'linux')
         encryptData = encrypt.linuxapi({
           method: 'POST',
-          url: (options.domain || DOMAIN) + uri,
+          url: (domainOverride || DOMAIN) + uri,
           params: data,
         })
-        url = (options.domain || DOMAIN) + '/api/linux/forward'
+        url = (domainOverride || DOMAIN) + '/api/linux/forward'
         break
 
       case 'xeapi':
@@ -333,7 +346,7 @@ const createRequest = async (uri, data, options) => {
           sDeviceId: cookie.sDeviceId || cookie.deviceId,
         }
         headers['Cookie'] = cookieObjToString(xeapiCookie)
-        url = (options.domain || XEAPI_DOMAIN) + '/xeapi/' + uri.substr(5)
+        url = (domainOverride || XEAPI_DOMAIN) + '/xeapi/' + uri.substr(5)
         encryptData = encrypt.xeapi(uri, data, {
           ...options,
           publicKeyState: xeapiPublicKey,
@@ -384,7 +397,7 @@ const createRequest = async (uri, data, options) => {
           new URLSearchParams(neapiBody).toString(),
           neapiKey,
         )
-        url = (options.domain || NEAPI_DOMAIN) + '/neapi/' + uri.substr(5)
+        url = (domainOverride || NEAPI_DOMAIN) + '/neapi/' + uri.substr(5)
         break
 
       case 'eapi':
@@ -422,23 +435,35 @@ const createRequest = async (uri, data, options) => {
           data.header = header
 
           encryptData = encrypt.eapi(uri, data)
-          url = (options.domain || EAPI_DOMAIN) + '/eapi/' + uri.substr(5)
+          url = (domainOverride || EAPI_DOMAIN) + '/eapi/' + uri.substr(5)
         } else if (crypto === 'api') {
-          url = (options.domain || API_DOMAIN) + uri
+          url = (domainOverride || API_DOMAIN) + uri
           encryptData = data
         }
         break
 
       default:
-        console.log('[ERR]', 'Unknown Crypto:', crypto)
-        break
+        throw new Error('Unsupported crypto')
     }
+    const expectedPathPrefix =
+      crypto === 'weapi'
+        ? '/weapi/'
+        : crypto === 'linuxapi'
+          ? '/api/linux/forward'
+          : crypto === 'xeapi'
+            ? '/xeapi/'
+            : crypto === 'neapi'
+              ? '/neapi/'
+              : crypto === 'eapi'
+                ? '/eapi/'
+                : '/api/'
+    assertAllowedTargetUrl(url, expectedPathPrefix)
     const use_e_r = (crypto === 'eapi' || crypto === 'weapi') && data.e_r
     const use_xeapi = crypto === 'xeapi'
     const use_neapi = crypto === 'neapi'
 
     // settings创建
-    let settings = {
+    const settings = {
       method: 'POST',
       url: url,
       headers: headers,
@@ -448,11 +473,8 @@ const createRequest = async (uri, data, options) => {
         : new URLSearchParams(encryptData).toString(),
       httpAgent: createHttpAgent(),
       httpsAgent: createHttpsAgent(),
-    }
-
-    // 自定义超时
-    if (options.timeout > 0) {
-      settings.timeout = options.timeout
+      maxRedirects: 0,
+      proxy: false,
     }
 
     // 使用返回值加密
@@ -461,40 +483,6 @@ const createRequest = async (uri, data, options) => {
       settings.responseType = 'arraybuffer'
     }
 
-    // 代理处理
-    if (options.proxy) {
-      if (options.proxy.indexOf('pac') > -1) {
-        const agent = new PacProxyAgent(options.proxy)
-        settings.httpAgent = agent
-        settings.httpsAgent = agent
-      } else {
-        try {
-          const purl = new URL(options.proxy)
-          if (purl.hostname) {
-            const isHttps = purl.protocol === 'https:'
-            const agent = tunnel[isHttps ? 'httpsOverHttp' : 'httpOverHttp']({
-              proxy: {
-                host: purl.hostname,
-                port: purl.port || 80,
-                proxyAuth:
-                  purl.username && purl.password
-                    ? purl.username + ':' + purl.password
-                    : '',
-              },
-            })
-            settings.httpsAgent = agent
-            settings.httpAgent = agent
-            settings.proxy = false
-          } else {
-            console.error('代理配置无效,不使用代理')
-          }
-        } catch (e) {
-          console.error('代理URL解析失败:', e.message)
-        }
-      }
-    } else {
-      settings.proxy = false
-    }
     // console.log(settings.headers);
     axios(settings)
       .then(async (res) => {
@@ -606,14 +594,17 @@ const createRequest = async (uri, data, options) => {
         if (answer.status === 200) {
           resolve(answer)
         } else {
-          console.log('[ERR]', answer)
+          logger.error('[ERR]', summarizeAnswerForLog(answer))
           reject(answer)
         }
       })
       .catch((err) => {
         answer.status = 502
         answer.body = { code: 502, msg: err.message || err }
-        console.log('[ERR]', answer)
+        logger.error('[ERR]', {
+          status: answer.status,
+          message: String((err && err.message) || err).slice(0, 200),
+        })
         reject(answer)
       })
   })

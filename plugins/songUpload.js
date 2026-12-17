@@ -27,13 +27,15 @@ module.exports = async (query, request) => {
   )
 
   if (!tokenRes.body.result || !tokenRes.body.result.objectKey) {
-    logger.error('Token分配失败:', tokenRes.body)
+    logger.error('Token分配失败:', {
+      code: tokenRes.body && tokenRes.body.code,
+      msg: tokenRes.body && tokenRes.body.msg,
+    })
     throw {
       status: 500,
       body: {
         code: 500,
         msg: '获取上传token失败',
-        detail: tokenRes.body,
       },
     }
   }
@@ -55,19 +57,17 @@ module.exports = async (query, request) => {
       body: {
         code: 500,
         msg: '获取上传服务器地址失败',
-        detail: error.message,
       },
     }
   }
 
   if (!lbs || !lbs.upload || !lbs.upload[0]) {
-    logger.error('无效的LBS响应:', lbs)
+    logger.error('无效的LBS响应')
     throw {
       status: 500,
       body: {
         code: 500,
         msg: '获取上传服务器地址无效',
-        detail: lbs,
       },
     }
   }
@@ -91,7 +91,6 @@ module.exports = async (query, request) => {
   } catch (error) {
     logger.error('上传失败:', {
       status: error.response?.status,
-      data: error.response?.data,
       message: error.message,
     })
     throw {
@@ -99,7 +98,6 @@ module.exports = async (query, request) => {
       body: {
         code: error.response?.status || 500,
         msg: '文件上传失败',
-        detail: error.response?.data || error.message,
       },
     }
   }

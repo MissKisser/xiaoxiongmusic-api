@@ -1,3 +1,4 @@
 #!/bin/bash
 export PORT=9000
+export HOST=0.0.0.0
 /var/lang/node16/bin/node app.js

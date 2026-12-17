@@ -45,7 +45,6 @@ module.exports = async (query, request) => {
       body: {
         code: res2.body.code || 500,
         msg: res2.body.msg || '上传云盘信息失败',
-        detail: res2.body,
       },
     })
   }

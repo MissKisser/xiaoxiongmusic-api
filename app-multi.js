@@ -11,12 +11,11 @@
  *
  * 启动：node app-multi.js
  * 环境变量：
- * - PORT / HOST      监听端口与地址（与上游一致）
+ * - PORT / HOST      监听端口与地址（默认 127.0.0.1:3000，对外监听需显式设置 HOST=0.0.0.0）
  * - KEEP_RESPONSE_CACHE=true  保留上游的 2 分钟响应缓存（默认关闭，见下方说明）
  */
-const fs = require('fs')
 const path = require('path')
-const tmpPath = require('os').tmpdir()
+const { createEmptyPrivateFileIfMissing } = require('./util/privateTmp')
 
 /**
  * 上游 `server.js` 中对三个模块的硬编码路由特例。
@@ -31,9 +30,7 @@ const NETEASE_SPECIAL_ROUTES = {
 
 async function start() {
   // 检测是否存在 anonymous_token 文件，没有则生成
-  if (!fs.existsSync(path.resolve(tmpPath, 'anonymous_token'))) {
-    fs.writeFileSync(path.resolve(tmpPath, 'anonymous_token'), '', 'utf-8')
-  }
+  createEmptyPrivateFileIfMissing('anonymous_token')
 
   // 启动时更新 anonymous_token
   const generateConfig = require('./generateConfig')

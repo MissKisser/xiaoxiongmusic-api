@@ -1,6 +1,7 @@
 const CryptoJS = require('crypto-js')
 const crypto = require('crypto')
 const forge = require('node-forge')
+const logger = require('./logger')
 const zlib = require('zlib')
 const zstd = require('./zstd')
 const iv = '0102030405060708'
@@ -62,12 +63,28 @@ const rsaEncrypt = (str, key) => {
   return forge.util.bytesToHex(encrypted)
 }
 
+/**
+ * 使用密码学安全随机数生成指定长度的 base62 字符串。
+ *
+ * @param {number} length 目标长度
+ * @returns {string} 随机字符串
+ */
+const randomBase62 = (length) => {
+  let result = ''
+  while (result.length < length) {
+    const bytes = crypto.randomBytes(length * 2)
+    for (let i = 0; i < bytes.length && result.length < length; i++) {
+      if (bytes[i] < 248) {
+        result += base62.charAt(bytes[i] % base62.length)
+      }
+    }
+  }
+  return result
+}
+
 const weapi = (object) => {
   const text = JSON.stringify(object)
-  let secretKey = ''
-  for (let i = 0; i < 16; i++) {
-    secretKey += base62.charAt(Math.round(Math.random() * 61))
-  }
+  const secretKey = randomBase62(16)
   return {
     params: aesEncrypt(
       aesEncrypt(text, 'cbc', presetKey, iv),
@@ -113,7 +130,7 @@ const eapiResDecrypt = (encryptedParams, aeapi = false) => {
       return JSON.parse(decrypted.toString(CryptoJS.enc.Utf8))
     }
   } catch (error) {
-    console.log(`eapiResDecrypt error:`, error)
+    logger.error('eapiResDecrypt failed')
     return null
   }
 }

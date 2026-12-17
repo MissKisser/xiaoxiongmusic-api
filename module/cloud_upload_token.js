@@ -53,7 +53,6 @@ module.exports = async (query, request) => {
       body: {
         code: 500,
         msg: '获取上传token失败',
-        detail: tokenRes.body,
       },
     })
   }
@@ -73,7 +72,6 @@ module.exports = async (query, request) => {
       body: {
         code: 500,
         msg: '获取上传服务器地址失败',
-        detail: error.message,
       },
     })
   }
@@ -84,7 +82,6 @@ module.exports = async (query, request) => {
       body: {
         code: 500,
         msg: '获取上传服务器地址无效',
-        detail: lbs,
       },
     })
   }

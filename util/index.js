@@ -1,4 +1,5 @@
 const logger = require('./logger')
+const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 
@@ -189,7 +190,7 @@ module.exports = {
   // 生成chainId的函数
   generateChainId(cookie) {
     const version = 'v1'
-    const randomNum = Math.floor(Math.random() * 1e6)
+    const randomNum = crypto.randomInt(0, 1000000)
     const deviceId =
       getCookieValue(cookie, 'sDeviceId') || 'unknown-' + randomNum
     const platform = 'web'
@@ -203,7 +204,7 @@ module.exports = {
     const hexChars = '0123456789ABCDEF'
     const chars = []
     for (let i = 0; i < 52; i++) {
-      const randomIndex = Math.floor(Math.random() * hexChars.length)
+      const randomIndex = crypto.randomInt(0, hexChars.length)
       chars.push(hexChars[randomIndex])
     }
     return chars.join('')

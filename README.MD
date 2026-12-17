@@ -40,9 +40,9 @@ node app-multi.js      # 三平台一起服务（默认关闭响应缓存）
 node app.js            # 仅网易云（上游原生入口）
 ```
 
-> 响应缓存说明：上游 apicache 的缓存键是 `hostname + url + cookies`，**不含 method 与请求体**，
-> 平台写接口同为 POST，同一 URL 下两次不同写入会命中同一条缓存。故 `app-multi.js` 默认关闭缓存；
-> 若确需保留，设 `KEEP_RESPONSE_CACHE=true`，并让写操作请求带上 `x-apicache-bypass: 1` 头。
+> 响应缓存说明：`app-multi.js` 默认关闭缓存；若确需保留，设 `KEEP_RESPONSE_CACHE=true`，
+> 并让写操作请求带上 `x-apicache-bypass: 1` 头。缓存中间件仅缓存匿名 GET/HEAD 请求，缓存键包含方法、
+> 请求体摘要与 Cookie 摘要，且不会缓存或回放 Set-Cookie 响应头。
 
 ---
 <p align="center">
@@ -112,6 +112,9 @@ node app.js
 # 指定端口（如 4000）
 PORT=4000 node app.js  # Mac/Linux
 set PORT=4000 && node app.js  # Windows
+
+# 默认仅监听 127.0.0.1；需要对外提供服务时显式监听所有网卡
+HOST=0.0.0.0 node app.js
 ```
 
 ### 重要提示
@@ -175,7 +178,12 @@ $ sudo docker run -d -p 3000:3000 ncm-api
 
 | 变量名                        | 默认值                                  | 说明                                                 |
 |----------------------------|--------------------------------------|----------------------------------------------------|
-| **CORS_ALLOW_ORIGIN**      | `*`                                  | 允许跨域请求的域名。可填写单个源，或使用逗号分隔多个源（例如 `https://a.com,https://b.com`）。 |
+| **CORS_ALLOW_ORIGIN**      | 未设置（不启用跨域响应头）                   | 允许跨域请求的源，可填写单个源或逗号分隔多个源（例如 `https://a.com,https://b.com`）。默认不反射任意 Origin；设为 `*` 时仅返回通配符，不同时开启 `Allow-Credentials`。 |
+| **HOST**                   | `127.0.0.1`                          | 监听地址。默认只监听本机，需要对外提供服务时设为 `0.0.0.0`（Docker 镜像已显式设置）。 |
+| **TRUST_PROXY**            | `false`                              | Express `trust proxy` 配置。默认不信任转发头；位于可信反向代理后时可设为跳数（如 `1`）或代理地址。 |
+| **MAX_BODY_SIZE_MB**       | `2`                                  | JSON/urlencoded 请求体上限（MB）。 |
+| **MAX_UPLOAD_SIZE_MB**     | `128`                                | 单个上传文件大小上限（MB）。 |
+| **MAX_UPLOAD_FILES**       | `2`                                  | 单次请求最多允许上传的文件数。 |
 | **ENABLE_PROXY**           | `false`                              | 是否启用反向代理功能。                                        |
 | **PROXY_URL**              | `https://your-proxy-url.com/?proxy=` | 代理服务地址。仅当 `ENABLE_PROXY=true` 时生效。                 |
 | **ENABLE_RANDOM_CN_IP**    | `false`                              | 是否默认启用随机中国IP。启用后，所有请求默认使用随机中国IP，除非请求参数 `randomCNIP` 显式关闭。 |

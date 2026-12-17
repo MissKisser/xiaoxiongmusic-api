@@ -89,13 +89,15 @@ module.exports = async (query, request) => {
     )
 
     if (!tokenRes.body.result || !tokenRes.body.result.resourceId) {
-      logger.error('Token分配失败:', tokenRes.body)
+      logger.error('Token分配失败:', {
+        code: tokenRes.body && tokenRes.body.code,
+        msg: tokenRes.body && tokenRes.body.msg,
+      })
       return Promise.reject({
         status: 500,
         body: {
           code: 500,
           msg: '获取上传token失败',
-          detail: tokenRes.body,
         },
       })
     }
@@ -106,7 +108,10 @@ module.exports = async (query, request) => {
         const uploadInfo = await uploadPlugin(query, request)
         logger.info('上传完成:', uploadInfo?.body?.result?.resourceId)
       } catch (uploadError) {
-        logger.error('上传失败:', uploadError)
+        logger.error('上传失败:', {
+          status: uploadError && uploadError.status,
+          msg: uploadError && uploadError.body && uploadError.body.msg,
+        })
         return Promise.reject(uploadError)
       }
     } else {
@@ -129,13 +134,15 @@ module.exports = async (query, request) => {
     )
 
     if (res2.body.code !== 200) {
-      logger.error('云盘信息上传失败:', res2.body)
+      logger.error('云盘信息上传失败:', {
+        code: res2.body && res2.body.code,
+        msg: res2.body && res2.body.msg,
+      })
       return Promise.reject({
         status: res2.status || 500,
         body: {
           code: res2.body.code || 500,
           msg: res2.body.msg || '上传云盘信息失败',
-          detail: res2.body,
         },
       })
     }

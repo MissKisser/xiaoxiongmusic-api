@@ -1,9 +1,20 @@
 const fs = require('fs')
 const crypto = require('crypto')
 const logger = require('./logger')
+const { isPrivateUploadTempFilePath } = require('./privateTmp')
 
+/**
+ * 判断上传文件对象是否指向受控上传临时目录中的临时文件。
+ *
+ * @param {any} file 上传文件对象
+ * @returns {boolean} 是否为受控临时文件
+ */
 function isTempFile(file) {
-  return !!(file && file.tempFilePath)
+  return !!(
+    file &&
+    typeof file.tempFilePath === 'string' &&
+    isPrivateUploadTempFilePath(file.tempFilePath)
+  )
 }
 
 async function getFileSize(file) {
@@ -43,13 +54,78 @@ function getUploadData(file) {
   return file.data
 }
 
+/**
+ * 清理受控上传临时目录中的单个临时文件。
+ *
+ * @param {string} filePath 临时文件路径
+ */
 async function cleanupTempFile(filePath) {
-  if (!filePath) return
-  try {
-    await fs.promises.unlink(filePath)
-  } catch (e) {
-    logger.info('临时文件清理失败:', e.message)
+  if (!filePath || !isPrivateUploadTempFilePath(filePath)) return
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await fs.promises.unlink(filePath)
+      return
+    } catch (e) {
+      if (e.code === 'ENOENT') return
+      if (attempt < 2 && ['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        continue
+      }
+      logger.info('临时文件清理失败:', e.message)
+      return
+    }
   }
+}
+
+/**
+ * 递归清理请求级私有上传临时目录。
+ *
+ * @param {string} dirPath 请求级临时目录路径
+ */
+async function cleanupUploadTempDir(dirPath) {
+  if (!dirPath || !isPrivateUploadTempFilePath(dirPath)) return
+  try {
+    await fs.promises.rm(dirPath, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 50,
+    })
+  } catch (e) {
+    if (e.code !== 'ENOENT') {
+      logger.info('临时文件清理失败:', e.message)
+    }
+  }
+}
+
+/**
+ * 清理 express-fileupload 挂在 req.files 上的全部临时文件。
+ *
+ * @param {Record<string, any>} [files] req.files 对象
+ * @returns {Promise<void>}
+ */
+async function cleanupRequestFiles(files) {
+  if (!files || typeof files !== 'object') return
+  const paths = new Set()
+  const visited = new WeakSet()
+  const collect = (value) => {
+    if (!value || typeof value !== 'object') return
+    if (Buffer.isBuffer(value) || ArrayBuffer.isView(value)) return
+    if (visited.has(value)) return
+    visited.add(value)
+    if (Array.isArray(value)) {
+      value.forEach(collect)
+      return
+    }
+    if (isTempFile(value)) {
+      paths.add(value.tempFilePath)
+    }
+    Object.keys(value).forEach((key) => collect(value[key]))
+  }
+  collect(files)
+  await Promise.all(
+    Array.from(paths).map((filePath) => cleanupTempFile(filePath)),
+  )
 }
 
 async function readFileChunk(filePath, offset, length) {
@@ -82,6 +158,8 @@ module.exports = {
   getFileMd5,
   getUploadData,
   cleanupTempFile,
+  cleanupRequestFiles,
+  cleanupUploadTempDir,
   readFileChunk,
   getFileExtension,
   sanitizeFilename,

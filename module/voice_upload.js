@@ -1,23 +1,25 @@
 const { default: axios } = require('axios')
+const crypto = require('crypto')
 const fs = require('fs')
 var xml2js = require('xml2js')
 
 const uploadPlugin = require('../plugins/upload')
 const createOption = require('../util/option.js')
-const { getFileExtension, readFileChunk } = require('../util/fileHelper')
+const {
+  getFileExtension,
+  readFileChunk,
+  isTempFile,
+} = require('../util/fileHelper')
 
 var parser = new xml2js.Parser()
 
+/**
+ * 生成上传去重键。
+ *
+ * @returns {string} 随机 UUID
+ */
 function createDupkey() {
-  var s = []
-  var hexDigits = '0123456789abcdef'
-  for (var i = 0; i < 36; i++) {
-    s[i] = hexDigits.substr(Math.floor(Math.random() * 0x10), 1)
-  }
-  s[14] = '4'
-  s[19] = hexDigits.substr((s[19] & 0x3) | 0x8, 1)
-  s[8] = s[13] = s[18] = s[23] = '-'
-  return s.join('')
+  return crypto.randomUUID()
 }
 
 module.exports = async (query, request, dependencies = {}) => {
@@ -71,7 +73,7 @@ module.exports = async (query, request, dependencies = {}) => {
 
   const res2 = await parser.parseStringPromise(res.data)
 
-  const useTempFile = !!query.songFile.tempFilePath
+  const useTempFile = isTempFile(query.songFile)
   let fileSize = query.songFile.size
 
   if (useTempFile) {

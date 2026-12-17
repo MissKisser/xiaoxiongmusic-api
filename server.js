@@ -11,6 +11,26 @@ const fileUpload = require('express-fileupload')
 const decode = require('safe-decode-uri-component')
 const logger = require('./util/logger.js')
 const { APP_CONF } = require('./util/config.json')
+const {
+  parseCorsAllowOrigins,
+  resolveCorsPolicy,
+  redactUrlForLog,
+  isAllowedRedirectUrl,
+} = require('./util/security')
+const {
+  cleanupRequestFiles,
+  cleanupUploadTempDir,
+} = require('./util/fileHelper')
+const {
+  getPrivateTempSubdir,
+  createPrivateUploadTempDir,
+} = require('./util/privateTmp')
+
+/**
+ * 不对外暴露的内部模块标识，避免通过 HTTP 路由直接调用。
+ * @type {ReadonlySet<string>}
+ */
+const BLOCKED_MODULE_IDENTIFIERS = new Set(['api'])
 
 /**
  * The version check result.
@@ -79,6 +99,7 @@ async function getModulesDefinitions(
   const modules = files
     .reverse()
     .filter((file) => file.endsWith('.js'))
+    .filter((file) => !BLOCKED_MODULE_IDENTIFIERS.has(file.split('.')[0]))
     .map((file) => {
       const identifier = file.split('.').shift()
       const route = parseRoute(file)
@@ -128,33 +149,69 @@ async function checkVersion() {
   })
 }
 
-function parseCorsAllowOrigins(corsAllowOrigin) {
-  if (!corsAllowOrigin) {
-    return null
-  }
-
-  const origins = corsAllowOrigin
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean)
-
-  return origins.length > 0 ? origins : null
+/**
+ * 解析 TRUST_PROXY 配置；默认不信任任何转发头。
+ *
+ * @param {string|undefined} trustProxy 环境变量值
+ * @returns {boolean|number|string} Express trust proxy 配置
+ */
+function parseTrustProxy(trustProxy) {
+  if (trustProxy === undefined || trustProxy === null) return false
+  const normalized = String(trustProxy).trim()
+  if (!normalized) return false
+  const lower = normalized.toLowerCase()
+  if (['false', '0', 'off', 'no'].includes(lower)) return false
+  if (['true', 'on', 'yes'].includes(lower)) return true
+  const hops = Number(normalized)
+  if (Number.isInteger(hops) && hops > 0) return hops
+  return normalized
 }
 
-function getCorsAllowOrigin(allowOrigins, requestOrigin) {
-  if (!allowOrigins) {
-    return requestOrigin || '*'
-  }
+/**
+ * 读取正整数环境变量配置，非法或未设置时使用默认值。
+ *
+ * @param {string} name 环境变量名
+ * @param {number} fallback 默认值
+ * @returns {number} 配置值
+ */
+function readPositiveNumberEnv(name, fallback) {
+  const parsed = Number(process.env[name])
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
 
-  if (allowOrigins.includes('*')) {
-    return '*'
-  }
+const UPLOAD_UNACCEPTABLE_METHODS = new Set([
+  'GET',
+  'HEAD',
+  'DELETE',
+  'OPTIONS',
+  'CONNECT',
+  'TRACE',
+])
 
-  if (requestOrigin && allowOrigins.includes(requestOrigin)) {
-    return requestOrigin
+/**
+ * 判断请求是否会被 express-fileupload 当作 multipart 上传处理，
+ * 以便仅为实际上传请求创建请求级私有临时目录。
+ *
+ * @param {import('express').Request} req 请求对象
+ * @returns {boolean} 是否为合法 multipart 上传请求
+ */
+function isMultipartUploadRequest(req) {
+  try {
+    const headers = req.headers || {}
+    const hasBody =
+      'transfer-encoding' in headers ||
+      ('content-length' in headers && headers['content-length'] !== '0')
+    const contentType = headers['content-type']
+    return (
+      hasBody &&
+      !UPLOAD_UNACCEPTABLE_METHODS.has(req.method) &&
+      typeof contentType === 'string' &&
+      /^multipart\//i.test(contentType) &&
+      contentType.includes('boundary=')
+    )
+  } catch (error) {
+    return false
   }
-
-  return null
 }
 
 function createConsoleSpinner(message = '启动中') {
@@ -188,9 +245,21 @@ function createConsoleSpinner(message = '启动中') {
  */
 async function constructServer(moduleDefs) {
   const app = express()
-  const { CORS_ALLOW_ORIGIN } = process.env
-  const allowOrigins = parseCorsAllowOrigins(CORS_ALLOW_ORIGIN)
-  app.set('trust proxy', true)
+  const allowOrigins = parseCorsAllowOrigins(process.env.CORS_ALLOW_ORIGIN)
+  app.disable('x-powered-by')
+  app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY))
+
+  /**
+   * 基础安全响应头
+   */
+  app.use((req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+    })
+    next()
+  })
 
   /**
    * Serving static files
@@ -201,21 +270,23 @@ async function constructServer(moduleDefs) {
    */
   app.use((req, res, next) => {
     if (req.path !== '/' && !req.path.includes('.')) {
-      const corsAllowOrigin = getCorsAllowOrigin(
-        allowOrigins,
-        req.headers.origin,
-      )
-      const shouldSetVaryHeader = corsAllowOrigin && corsAllowOrigin !== '*'
-      res.set({
-        'Access-Control-Allow-Credentials': true,
-        ...(corsAllowOrigin
-          ? { 'Access-Control-Allow-Origin': corsAllowOrigin }
-          : {}),
-        ...(shouldSetVaryHeader ? { Vary: 'Origin' } : {}),
-        'Access-Control-Allow-Headers': 'X-Requested-With,Content-Type',
-        'Access-Control-Allow-Methods': 'PUT,POST,GET,DELETE,OPTIONS',
+      const corsPolicy = resolveCorsPolicy(allowOrigins, req.headers.origin)
+      const headers = {
         'Content-Type': 'application/json; charset=utf-8',
-      })
+      }
+      if (corsPolicy.varyOrigin) {
+        headers.Vary = 'Origin'
+      }
+      if (corsPolicy.allowOrigin) {
+        headers['Access-Control-Allow-Origin'] = corsPolicy.allowOrigin
+        if (corsPolicy.allowCredentials) {
+          headers['Access-Control-Allow-Credentials'] = 'true'
+        }
+        headers['Access-Control-Allow-Headers'] =
+          'X-Requested-With,Content-Type'
+        headers['Access-Control-Allow-Methods'] = 'PUT,POST,GET,DELETE,OPTIONS'
+      }
+      res.set(headers)
     }
     req.method === 'OPTIONS' ? res.status(204).end() : next()
   })
@@ -240,25 +311,62 @@ async function constructServer(moduleDefs) {
   /**
    * Body Parser and File Upload
    */
-  const MAX_UPLOAD_SIZE_MB = 500
-  const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
-
-  app.use(express.json({ limit: `${MAX_UPLOAD_SIZE_MB}mb` }))
-  app.use(
-    express.urlencoded({ extended: false, limit: `${MAX_UPLOAD_SIZE_MB}mb` }),
+  const BODY_LIMIT_MB = readPositiveNumberEnv('MAX_BODY_SIZE_MB', 2)
+  const MAX_UPLOAD_SIZE_MB = readPositiveNumberEnv('MAX_UPLOAD_SIZE_MB', 128)
+  const MAX_UPLOAD_SIZE_BYTES = Math.floor(MAX_UPLOAD_SIZE_MB * 1024 * 1024)
+  const MAX_UPLOAD_FILES = Math.floor(
+    readPositiveNumberEnv('MAX_UPLOAD_FILES', 2),
   )
+  getPrivateTempSubdir('uploads')
 
-  app.use(
-    fileUpload({
+  app.use(express.json({ limit: `${BODY_LIMIT_MB}mb` }))
+  app.use(express.urlencoded({ extended: false, limit: `${BODY_LIMIT_MB}mb` }))
+
+  /**
+   * 每个 multipart 请求使用独立私有临时子目录，并在响应结束、连接关闭、
+   * 超限（abortOnLimit 直接返回 413）与写入失败 next(err) 路径统一清理。
+   */
+  app.use((req, res, next) => {
+    if (!isMultipartUploadRequest(req)) return next()
+    let requestTempDir
+    try {
+      requestTempDir = createPrivateUploadTempDir()
+    } catch (error) {
+      return next(error)
+    }
+    let cleanupPromise = null
+    const cleanup = () => {
+      if (!cleanupPromise) {
+        cleanupPromise = Promise.all([
+          cleanupRequestFiles(req.files),
+          cleanupUploadTempDir(requestTempDir),
+        ]).catch(() => {})
+      }
+      return cleanupPromise
+    }
+    res.once('finish', cleanup)
+    res.once('close', cleanup)
+    const uploadMiddleware = fileUpload({
       limits: {
         fileSize: MAX_UPLOAD_SIZE_BYTES,
+        files: MAX_UPLOAD_FILES,
       },
       useTempFiles: true,
-      tempFileDir: require('os').tmpdir(),
+      tempFileDir: requestTempDir,
+      tempFilePermissions: 0o600,
       abortOnLimit: true,
       parseNested: true,
-    }),
-  )
+      limitHandler: (request) => {
+        cleanupRequestFiles(request.files).catch(() => {})
+      },
+    })
+    uploadMiddleware(req, res, (error) => {
+      if (error) {
+        cleanup()
+      }
+      next(error)
+    })
+  })
 
   /**
    * Cache
@@ -282,6 +390,12 @@ async function constructServer(moduleDefs) {
     (await getModulesDefinitions(path.join(__dirname, 'module'), special))
 
   for (const moduleDef of moduleDefinitions) {
+    if (
+      BLOCKED_MODULE_IDENTIFIERS.has(moduleDef.identifier) ||
+      moduleDef.route === '/api'
+    ) {
+      continue
+    }
     // Register the route.
     app.all(moduleDef.route, async (req, res) => {
       ;[req.query, req.body].forEach((item) => {
@@ -305,6 +419,9 @@ async function constructServer(moduleDefs) {
       const query = Object.assign({}, req.query, req.body, req.files, {
         cookie,
       })
+      for (const key of ['domain', 'proxy', 'realIP', 'headers', 'timeout']) {
+        delete query[key]
+      }
 
       try {
         let usedCrypto = ''
@@ -336,7 +453,7 @@ async function constructServer(moduleDefs) {
         })
         const displayCrypto = usedCrypto || (APP_CONF.encrypt ? 'eapi' : 'api')
         logger.info(
-          `Request Success: [${displayCrypto}] ${decode(req.originalUrl)}`,
+          `Request Success: [${displayCrypto}] ${redactUrlForLog(req.originalUrl)}`,
         )
 
         // 夹带私货部分：如果开启了通用解锁，并且是获取歌曲URL的接口，则尝试解锁（如果需要的话）ヾ(≧▽≦*)o
@@ -357,7 +474,7 @@ async function constructServer(moduleDefs) {
             const result = await matchID(req.query.id)
             song.url = result.data.url
             song.freeTrialInfo = null
-            logger.info('Unblock success! url:', song.url)
+            logger.info('Unblock success')
           }
           if (song.url && song.url.includes('kuwo')) {
             const proxy = process.env.PROXY_URL
@@ -385,15 +502,23 @@ async function constructServer(moduleDefs) {
           }
         }
         if (moduleResponse.redirectUrl) {
+          if (!isAllowedRedirectUrl(moduleResponse.redirectUrl)) {
+            logger.warn('Blocked redirect target')
+            res.status(400).send({
+              code: 400,
+              data: null,
+              msg: 'Invalid redirect url',
+            })
+            return
+          }
           res.redirect(moduleResponse.status || 302, moduleResponse.redirectUrl)
           return
         }
 
         res.status(moduleResponse.status).send(moduleResponse.body)
       } catch (/** @type {*} */ moduleResponse) {
-        logger.error(`${decode(req.originalUrl)}`, {
+        logger.error(redactUrlForLog(req.originalUrl), {
           status: moduleResponse.status,
-          body: moduleResponse.body,
         })
         if (!moduleResponse.body) {
           res.status(404).send({
@@ -424,7 +549,7 @@ async function constructServer(moduleDefs) {
  */
 async function serveNcmApi(options) {
   const port = Number(options.port || process.env.PORT || '3000')
-  const host = options.host || process.env.HOST || ''
+  const host = options.host || process.env.HOST || '127.0.0.1'
 
   const spinner = createConsoleSpinner('服务启动中')
 

@@ -3,6 +3,7 @@ FROM node:lts-alpine
 RUN apk add --no-cache tini
 
 ENV NODE_ENV=production
+ENV HOST=0.0.0.0
 
 RUN npm install -g pnpm@9
 

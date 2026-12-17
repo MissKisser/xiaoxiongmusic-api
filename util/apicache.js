@@ -1,6 +1,8 @@
 var url = require('url')
+var crypto = require('crypto')
 var MemoryCache = require('./memory-cache')
 const logger = require('./logger.js')
+var { isSensitiveQueryParam } = require('./security')
 
 var t = {
   ms: 1,
@@ -35,6 +37,61 @@ function getSafeHeaders(res) {
   return res.getHeaders ? res.getHeaders() : res._headers
 }
 
+var ALWAYS_BLACKLISTED_HEADERS = ['set-cookie', 'set-cookie2']
+
+var hashValue = function (value) {
+  var hash = crypto.createHash('sha256')
+  if (Buffer.isBuffer(value)) {
+    hash.update(value)
+  } else if (typeof value === 'string') {
+    hash.update(value)
+  } else {
+    var serialized
+    try {
+      serialized = JSON.stringify(value)
+    } catch (error) {
+      serialized = String(value)
+    }
+    hash.update(serialized === undefined ? '' : serialized)
+  }
+  return hash.digest('hex')
+}
+
+var isCacheableRequest = function (req) {
+  var method = typeof req.method === 'string' ? req.method.toUpperCase() : ''
+  if (method !== 'GET' && method !== 'HEAD') return false
+  if (req.headers && (req.headers.cookie || req.headers.authorization)) {
+    return false
+  }
+  if (
+    req.cookies &&
+    typeof req.cookies === 'object' &&
+    Object.keys(req.cookies).length > 0
+  ) {
+    return false
+  }
+  if (
+    req.files &&
+    typeof req.files === 'object' &&
+    Object.keys(req.files).length > 0
+  ) {
+    return false
+  }
+  var query = req.query && typeof req.query === 'object' ? req.query : null
+  if (!query) {
+    try {
+      query = url.parse(req.originalUrl || req.url || '', true).query || {}
+    } catch (error) {
+      query = {}
+    }
+  }
+  var queryKeys = Object.keys(query)
+  for (var i = 0; i < queryKeys.length; i++) {
+    if (isSensitiveQueryParam(queryKeys[i])) return false
+  }
+  return true
+}
+
 function ApiCache() {
   var memCache = new MemoryCache()
 
@@ -45,7 +102,7 @@ function ApiCache() {
     appendKey: [],
     jsonp: false,
     redisClient: false,
-    headerBlacklist: [],
+    headerBlacklist: ['set-cookie'],
     statusCodes: {
       include: [],
       exclude: [],
@@ -85,6 +142,10 @@ function ApiCache() {
 
     if (!response) return false
 
+    if (response.getHeader && response.getHeader('set-cookie')) {
+      return false
+    }
+
     if (toggle && !toggle(request, response)) {
       return false
     }
@@ -118,9 +179,15 @@ function ApiCache() {
   }
 
   function filterBlacklistedHeaders(headers) {
+    var blacklist = (globalOptions.headerBlacklist || []).map(function (key) {
+      return String(key).toLowerCase()
+    })
+    ALWAYS_BLACKLISTED_HEADERS.forEach(function (key) {
+      if (blacklist.indexOf(key) === -1) blacklist.push(key)
+    })
     return Object.keys(headers)
       .filter(function (key) {
-        return globalOptions.headerBlacklist.indexOf(key) === -1
+        return blacklist.indexOf(String(key).toLowerCase()) === -1
       })
       .reduce(function (acc, header) {
         acc[header] = headers[header]
@@ -660,6 +727,7 @@ function ApiCache() {
         req.headers['x-apicache-force-fetch']
       )
         return bypass()
+      if (!isCacheableRequest(req)) return bypass()
 
       // REMOVED IN 0.11.1 TO CORRECT MIDDLEWARE TOGGLE EXECUTE ORDER
       // if (typeof middlewareToggle === 'function') {
@@ -672,14 +740,23 @@ function ApiCache() {
       req.apicacheTimer = new Date()
 
       // In Express 4.x the url is ambigious based on where a router is mounted.  originalUrl will give the full Url
-      var key =
-        req.hostname +
-        (req.originalUrl || req.url) +
-        JSON.stringify(req.cookies)
+      var baseKey =
+        ((req.headers && req.headers.host) || req.hostname) +
+        (req.originalUrl || req.url)
       // Remove querystring from key if jsonp option is enabled
       if (opt.jsonp) {
-        key = url.parse(key).pathname
+        baseKey = url.parse(baseKey).pathname
       }
+      var key =
+        String(req.method || 'GET').toUpperCase() +
+        '$$' +
+        baseKey +
+        '$$cookies=' +
+        hashValue(req.cookies || {}) +
+        '$$body=' +
+        hashValue(req.body === undefined || req.body === null ? '' : req.body) +
+        '$$origin=' +
+        hashValue((req.headers && req.headers.origin) || '')
 
       // add appendKey (either custom function or response path)
       if (typeof opt.appendKey === 'function') {
