@@ -24,7 +24,11 @@ const {
   KG_GATEWAY_URL,
 } = require('./config')
 
-const { md5, stringifyParams } = require('./crypto')
+const {
+  md5,
+  stringifyParams,
+  signatureAndroidBinaryParams,
+} = require('./crypto')
 
 /**
  * 协议请求上下文
@@ -225,6 +229,74 @@ const buildCloudRequest = (path, body, ctx, options = {}) => {
 }
 
 /**
+ * 构造二进制协议 A 请求：Android 客户端签名 + octet-stream 原始字节 body
+ *
+ * 与 `buildGatewayRequest` 的差别仅在请求体：body 不做 JSON 序列化，
+ * 签名与发送均使用原始字节，适用于 PCM 等二进制上传接口。
+ * @param {string} path 网关相对路径
+ * @param {Buffer | Uint8Array} rawBody 二进制请求体
+ * @param {KgRequestContext} ctx 请求上下文
+ * @param {{ params?: Record<string, any>, headers?: Record<string, string>, baseURL?: string }} [options] 附加参数、请求头与网关地址
+ * @returns {BuiltRequest} 构造好的请求
+ */
+const buildGatewayBinaryRequest = (path, rawBody, ctx, options = {}) => {
+  const body = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody || [])
+
+  const merged = {
+    dfid: ctx.dfid || '-',
+    mid: ctx.mid,
+    uuid: '-',
+    appid: ctx.appid,
+    clientver: ctx.clientver,
+    clienttime: ctx.clienttime,
+    ...(ctx.token ? { token: ctx.token } : {}),
+    ...(ctx.userid ? { userid: ctx.userid } : {}),
+    ...(options.params || {}),
+  }
+
+  const params = {}
+  for (const [key, value] of Object.entries(merged)) {
+    if (key === 'signature') continue
+    params[key] = value
+  }
+
+  const signature = signatureAndroidBinaryParams(params, body)
+
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null) continue
+    query.append(
+      key,
+      typeof value === 'object' ? JSON.stringify(value) : String(value),
+    )
+  }
+  query.append('signature', signature)
+
+  const headers = {
+    'User-Agent': KG_ANDROID_UA,
+    'Content-Type': 'application/octet-stream',
+    dfid: ctx.dfid || '-',
+    clienttime: String(ctx.clienttime),
+    mid: ctx.mid,
+    'kg-rc': '1',
+    'kg-thash': '5d816a0',
+    'kg-rec': '1',
+    'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
+    ...(options.headers || {}),
+  }
+
+  const baseURL = options.baseURL || KG_GATEWAY_URL
+  return {
+    url: `${baseURL}${path}?${query.toString()}`,
+    headers,
+    method: 'POST',
+    body,
+    params,
+    signature,
+  }
+}
+
+/**
  * 解密协议 B 的响应
  * @param {Buffer} raw 响应原始字节
  * @param {string} aes 请求时使用的 AES 会话串
@@ -250,6 +322,7 @@ module.exports = {
   deriveAesKey,
   randomAes,
   buildGatewayRequest,
+  buildGatewayBinaryRequest,
   buildCloudRequest,
   decryptCloudResponse,
 }

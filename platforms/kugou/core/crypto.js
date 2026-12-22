@@ -151,6 +151,24 @@ const signatureAndroidParams = (params, data = '') => {
 }
 
 /**
+ * Android 端二进制请求体签名
+ *
+ * 与字符串签名同构，但请求体按原始字节参与 MD5 计算，不做 UTF-8 解码。
+ * @param {Record<string, any>} params 查询参数，参与签名的表里不能含 signature
+ * @param {Buffer | Uint8Array} [data] 二进制请求体
+ * @returns {string} 32 位签名字符串
+ */
+const signatureAndroidBinaryParams = (params, data = Buffer.alloc(0)) => {
+  const paramsString = stringifyParams(params)
+  const body = Buffer.isBuffer(data) ? data : Buffer.from(data)
+  return createHash('md5')
+    .update(`${getSignSalt()}${paramsString}`)
+    .update(body)
+    .update(getSignSalt())
+    .digest('hex')
+}
+
+/**
  * Web 端接口请求签名
  * @param {Record<string, any>} params 请求参数
  * @returns {string} 32 位签名字符串
@@ -216,6 +234,7 @@ module.exports = {
   calculateMid,
   getDeviceMid,
   signatureAndroidParams,
+  signatureAndroidBinaryParams,
   signatureWebParams,
   signParamsKey,
   signKey,

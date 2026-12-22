@@ -22,6 +22,7 @@ const { cleanKgResponse, getDeviceMid } = require('./crypto')
 const {
   buildCloudRequest,
   buildGatewayRequest,
+  buildGatewayBinaryRequest,
   decryptCloudResponse,
 } = require('./cloud')
 
@@ -88,6 +89,47 @@ const kgGatewayRequest = async (path, body, options = {}) => {
     method: built.method,
     headers: built.headers,
     body: isGet ? undefined : built.body,
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+
+  const text = await res.text()
+  if (!res.ok) throw new Error(`酷狗网关 HTTP ${res.status}`)
+  return parseBody(text)
+}
+
+/**
+ * 协议 A（二进制 body）：网关 Android 签名 + octet-stream 原始字节请求体
+ *
+ * 业务级 `error_code` 不会抛异常，由调用方判定；HTTP 与网络异常抛错。
+ * @param {string} path 网关相对路径
+ * @param {Buffer | Uint8Array} rawBody 二进制请求体
+ * @param {{ params?: Record<string, any>, headers?: Record<string, string>, timeoutMs?: number, session?: any, baseURL?: string }} [options] 请求配置
+ * @returns {Promise<any>} 网关响应体
+ */
+const kgGatewayBinaryRequest = async (path, rawBody, options = {}) => {
+  const {
+    params = {},
+    headers = {},
+    timeoutMs = KG_DEFAULT_TIMEOUT_MS,
+    session = null,
+    baseURL = KG_GATEWAY_URL,
+  } = options
+
+  const built = buildGatewayBinaryRequest(
+    path,
+    rawBody,
+    buildContext(session),
+    {
+      params,
+      headers,
+      baseURL,
+    },
+  )
+
+  const res = await fetch(built.url, {
+    method: 'POST',
+    headers: built.headers,
+    body: built.body,
     signal: AbortSignal.timeout(timeoutMs),
   })
 
@@ -165,6 +207,7 @@ const kgErrorCode = (body) => {
 
 module.exports = {
   kgGatewayRequest,
+  kgGatewayBinaryRequest,
   kgCloudRequest,
   kgRequest,
   kgErrorCode,
