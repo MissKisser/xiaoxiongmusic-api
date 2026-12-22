@@ -39,6 +39,7 @@ const unionVipEnabled = async (session) => {
       '/v1/get_union_vip',
       {},
       {
+        method: 'GET',
         params: { busi_type: 'concept' },
         baseURL: VIP_SERVICE_URL,
         session,

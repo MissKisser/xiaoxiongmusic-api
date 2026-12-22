@@ -1,7 +1,7 @@
 /**
  * QQ 音乐：歌曲详情
  *
- * 支持用 mid 或数字 id 查询：
+ * 走 `music.pf_song_detail_svr` / `get_song_detail_yqq`，支持用 mid 或数字 id 查询：
  * - 传 `mid` 时按 `song_mid` 检索
  * - 传 `id` 时按 `song_id` 检索（加歌接口需要数字 id）
  */
@@ -162,7 +162,7 @@ module.exports = async (query = {}) => {
   try {
     const data = await qmRequest(
       'music.pf_song_detail_svr',
-      'get_song_detail',
+      'get_song_detail_yqq',
       param,
       { session: authSession },
     )

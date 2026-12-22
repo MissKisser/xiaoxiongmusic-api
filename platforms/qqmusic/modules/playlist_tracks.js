@@ -1,8 +1,10 @@
 /**
  * QQ 音乐：歌单加歌 / 删歌
  *
- * 写完读回歌单，确认目标歌曲在列（加歌）或不在列（删歌）才返回成功。
- * `like` 为 true 时写入「我喜欢」系统目录（红心），目录号固定为 201。
+ * 写完读回确认才返回成功：
+ * - 普通歌单读回歌单歌曲列表，确认目标歌曲在列（加歌）或不在列（删歌）；
+ * - `like` 为 true 时写入「我喜欢」系统目录（红心，目录号固定为 201），
+ *   按歌曲 id 读回红心状态确认写入生效。
  */
 
 const { qmRequest } = require('../core/request')
@@ -137,6 +139,25 @@ const readPlaylistSongIds = async (tid, dirId, authSession) => {
   return { ids, total, complete }
 }
 
+/**
+ * 读取歌曲的红心状态
+ *
+ * 「我喜欢」是系统目录，目录号固定为 201，没有可供请求侧比对的歌单 tid；
+ * 写入后只能按歌曲粒度读回红心状态来确认写入是否真的生效。
+ * @param {number[]} songIds 歌曲数字 id 列表
+ * @param {{ uin: string, cookies: Record<string, string> }} authSession 登录会话
+ * @returns {Promise<Record<string, boolean>>} 以歌曲 id 为键的红心状态
+ */
+const readSongFavStatus = async (songIds, authSession) => {
+  const data = await qmRequest(
+    'music.musicasset.SongFavRead',
+    'IsSongFanById',
+    { v_songId: songIds },
+    { session: authSession, referer: WRITE_REFERER },
+  )
+  return (data && data.m_fan) || {}
+}
+
 module.exports = async (query = {}) => {
   const op = String(query.op ?? 'add')
   if (!['add', 'del'].includes(op)) {
@@ -194,23 +215,9 @@ module.exports = async (query = {}) => {
   try {
     // 定位目标歌单：红心写「我喜欢」系统目录，普通写入自建目录
     let dirId = LIKED_DIR_ID
-    let tid = undefined
+    let tid
 
-    if (like) {
-      const listData = await qmRequest(
-        'music.musicasset.PlaylistBaseRead',
-        'GetPlaylistByUin',
-        { uin },
-        { session: authSession, referer: WRITE_REFERER },
-      )
-      const likedEntry = ((listData && listData.v_playlist) || []).find(
-        (item) => item && positiveInt(item.dirId) === LIKED_DIR_ID,
-      )
-      tid = positiveInt(likedEntry && likedEntry.tid)
-      if (!tid) {
-        return failure(404, { code: 404, message: '未找到「我喜欢」歌单' })
-      }
-    } else {
+    if (!like) {
       tid = rawTid
       dirId = explicitDirId
       if (!dirId) {
@@ -241,48 +248,68 @@ module.exports = async (query = {}) => {
       return upstreamError('写歌曲失败', { retCode: data && data.retCode })
     }
 
-    const changed =
-      positiveInt(data.result.dirId) === dirId &&
-      positiveInt(data.result.tid) === tid
-    const cleared =
-      (data.result.dirId === 0 || data.result.dirId === '0') &&
-      (data.result.tid === 0 || data.result.tid === '0')
-    if (!changed && !cleared) {
-      return upstreamError('写歌曲返回的 dirId/tid 不匹配')
-    }
-
-    // 读回确认：加歌后歌曲应在列，删歌后歌曲应不在列
-    const read = await readPlaylistSongIds(tid, dirId, authSession)
     const targetIds = v_songInfo.map((item) => item.songId)
-    const present = targetIds.filter((id) => read.ids.has(id))
 
-    if (op === 'add') {
-      if (present.length !== targetIds.length) {
+    if (like) {
+      // 「我喜欢」是系统目录，响应里的 dirId/tid 描述的是该目录自身而非请求侧歌单，
+      // 红心路径按歌曲 id 读回红心状态判定写入结果。
+      const status = await readSongFavStatus(targetIds, authSession)
+      const expected = op === 'add'
+      const mismatched = targetIds.filter(
+        (id) => Boolean(status[String(id)]) !== expected,
+      )
+      if (mismatched.length > 0) {
         return failure(502, {
           code: 502,
-          message: '加歌后读回校验失败：目标歌曲未全部出现在歌单中',
-          tid,
+          message: `红心状态读回校验失败：${mismatched.length} 首与预期不符`,
+          tid: null,
           dirId,
-          missing: targetIds.filter((id) => !read.ids.has(id)),
+          mismatched,
         })
       }
     } else {
-      if (present.length > 0) {
-        return failure(502, {
-          code: 502,
-          message: '删歌后读回校验失败：目标歌曲仍在歌单中',
-          tid,
-          dirId,
-          remaining: present,
-        })
+      const changed =
+        positiveInt(data.result.dirId) === dirId &&
+        positiveInt(data.result.tid) === tid
+      const cleared =
+        (data.result.dirId === 0 || data.result.dirId === '0') &&
+        (data.result.tid === 0 || data.result.tid === '0')
+      if (!changed && !cleared) {
+        return upstreamError('写歌曲返回的 dirId/tid 不匹配')
       }
-      if (!read.complete) {
-        return failure(502, {
-          code: 502,
-          message: '删歌后读回校验失败：歌单过长，无法完整确认删除结果',
-          tid,
-          dirId,
-        })
+
+      // 读回确认：加歌后歌曲应在列，删歌后歌曲应不在列
+      const read = await readPlaylistSongIds(tid, dirId, authSession)
+      const present = targetIds.filter((id) => read.ids.has(id))
+
+      if (op === 'add') {
+        if (present.length !== targetIds.length) {
+          return failure(502, {
+            code: 502,
+            message: '加歌后读回校验失败：目标歌曲未全部出现在歌单中',
+            tid,
+            dirId,
+            missing: targetIds.filter((id) => !read.ids.has(id)),
+          })
+        }
+      } else {
+        if (present.length > 0) {
+          return failure(502, {
+            code: 502,
+            message: '删歌后读回校验失败：目标歌曲仍在歌单中',
+            tid,
+            dirId,
+            remaining: present,
+          })
+        }
+        if (!read.complete) {
+          return failure(502, {
+            code: 502,
+            message: '删歌后读回校验失败：歌单过长，无法完整确认删除结果',
+            tid,
+            dirId,
+          })
+        }
       }
     }
 
@@ -290,7 +317,7 @@ module.exports = async (query = {}) => {
       changed: true,
       op,
       dirId,
-      tid,
+      tid: tid ?? null,
       songs: targetIds,
       verified: true,
     })

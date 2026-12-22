@@ -14,6 +14,9 @@ let originalFetch
 /** 当前用例的桩路由表，键为 `模块/方法` */
 let stubRoutes
 
+/** 本次用例实际请求过的上游调用，按调用顺序记录 */
+let calls
+
 /**
  * 构造桩响应
  *
@@ -44,8 +47,14 @@ describe('QQ 音乐歌曲歌手主键透传', () => {
   beforeEach(() => {
     originalFetch = globalThis.fetch
     stubRoutes = {}
+    calls = []
     globalThis.fetch = async (_url, init) => {
       const request = init && init.body ? JSON.parse(init.body).request : {}
+      calls.push({
+        module: (request && request.module) || '',
+        method: (request && request.method) || '',
+        param: (request && request.param) || {},
+      })
       const key = `${(request && request.module) || ''}/${
         (request && request.method) || ''
       }`
@@ -129,7 +138,7 @@ describe('QQ 音乐歌曲歌手主键透传', () => {
 
   describe('QQ 音乐歌曲详情：歌手主键透传', () => {
     it('歌曲条目应同时给出歌手名与歌手号、歌手主键', async () => {
-      stubRoute('music.pf_song_detail_svr', 'get_song_detail', {
+      stubRoute('music.pf_song_detail_svr', 'get_song_detail_yqq', {
         track_info: {
           id: 123,
           mid: '003abc',
@@ -147,6 +156,13 @@ describe('QQ 音乐歌曲歌手主键透传', () => {
       assert.strictEqual(res.body.artist, '云力思')
       assert.deepStrictEqual(res.body.artists, [
         { id: '19420', mid: '0005IWqX2ELhn0', name: '云力思' },
+      ])
+      assert.deepStrictEqual(calls, [
+        {
+          module: 'music.pf_song_detail_svr',
+          method: 'get_song_detail_yqq',
+          param: { song_type: 0, song_mid: '003abc' },
+        },
       ])
     })
   })

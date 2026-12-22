@@ -7,6 +7,7 @@
 
 const { kgGatewayRequest } = require('../core/request')
 const { readSession } = require('../core/session')
+const { rsaEncryptKugou } = require('../core/crypto')
 const {
   success,
   unauthorized,
@@ -31,14 +32,16 @@ module.exports = async (query = {}) => {
     return unauthorized('未登录')
   }
 
+  const clienttime = Math.floor(Date.now() / 1000)
+
   let body
   try {
     body = await kgGatewayRequest(
       '/v3/get_my_info',
       {
-        visit_time: Math.floor(Date.now() / 1000),
+        visit_time: clienttime,
         usertype: 1,
-        p: '',
+        p: rsaEncryptKugou({ token: session.token, clienttime }).toUpperCase(),
         userid: Number(session.userid),
       },
       {
