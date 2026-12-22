@@ -3,6 +3,7 @@
  *
  * 读取任意歌单（自建或他人收藏）的详情与歌曲列表。
  * 歌单号是 `tid`，自己的歌单可额外传 `dirId` 以命中收藏目录。
+ * 歌单概要优先取主响应 `dirinfo`，仅在标题或封面缺失时才走兜底查询。
  */
 
 const { qmRequest } = require('../core/request')
@@ -62,7 +63,7 @@ const normalizeSong = (song) => ({
 /**
  * 读取歌单概要信息
  *
- * 该接口负责给出歌单封面与概要字段，任何失败都不应让整个歌单详情请求失败。
+ * 主响应缺少标题或封面时的兜底查询，任何失败都不应让整个歌单详情请求失败。
  * @param {string} tid 歌单号
  * @param {{ uin: string, cookies: Record<string, string> } | null} authSession 请求凭据
  * @returns {Promise<Record<string, any> | null>} dirinfo 数据段，失败时返回 null
@@ -107,9 +108,43 @@ const fetchOwnPlaylist = async (tid, authSession) => {
 }
 
 /**
+ * 判断字段值是否为空
+ *
+ * 空串、空白串、空数组与空对象都视为缺失，用于决定是否用兜底数据补齐。
+ * @param {unknown} value 待判断的值
+ * @returns {boolean} 是否为空
+ */
+const isEmptyValue = (value) => {
+  if (value === undefined || value === null) return true
+  if (typeof value === 'string') return value.trim() === ''
+  if (Array.isArray(value)) return value.length === 0
+  if (typeof value === 'object') return Object.keys(value).length === 0
+  return false
+}
+
+/**
+ * 合并主响应与兜底响应的歌单概要
+ *
+ * 主响应已有的非空字段优先保留，缺失字段用兜底响应补齐。
+ * @param {Record<string, any> | null} primary 主响应 dirinfo
+ * @param {Record<string, any> | null} fallback 兜底响应 dirinfo
+ * @returns {Record<string, any> | null} 合并后的 dirinfo，两者都为空时返回 null
+ */
+const mergeDirInfo = (primary, fallback) => {
+  if (!primary) return fallback || null
+  if (!fallback) return primary
+  const merged = { ...fallback }
+  for (const [key, value] of Object.entries(primary)) {
+    if (!isEmptyValue(value)) merged[key] = value
+  }
+  return merged
+}
+
+/**
  * 按优先级挑选歌单封面
  *
- * 优先级：概要接口的 picurl → 详情接口的 logo/pic → 自建歌单列表的 picUrl。
+ * 优先级：概要信息的 picurl/picurl2/headurl → 详情接口的 logo/pic/picurl
+ * → 自建歌单列表的 picUrl/bigpicUrl。
  * @param {Record<string, any> | null} dirinfo 概要信息
  * @param {Record<string, any> | null} cd 详情接口的 cdlist 首项
  * @param {Record<string, any> | null} ownPlaylist 自建歌单列表里的同号歌单
@@ -119,6 +154,7 @@ const pickPlaylistCover = (dirinfo, cd, ownPlaylist) =>
   firstText(
     dirinfo && dirinfo.picurl,
     dirinfo && dirinfo.picurl2,
+    dirinfo && dirinfo.headurl,
     cd && cd.logo,
     cd && cd.pic,
     cd && cd.picurl,
@@ -149,7 +185,6 @@ module.exports = async (query = {}) => {
       'music.srfDissInfo.DissInfo',
       'CgiGetDiss',
       {
-        uin: uin || '0',
         disstid: Number(id),
         dirid: Number(query.dirId ?? 0),
         tag: true,
@@ -163,9 +198,17 @@ module.exports = async (query = {}) => {
     )
 
     const cd = (data && data.cdlist && data.cdlist[0]) || {}
-    const dirinfo = await fetchDirInfo(id, authSession)
-
+    let dirinfo = (data && data.dirinfo) || null
+    let name = firstText(cd.dissname, dirinfo && dirinfo.title)
     let cover = pickPlaylistCover(dirinfo, cd, null)
+
+    if (!name || !cover) {
+      const fallbackDirInfo = await fetchDirInfo(id, authSession)
+      dirinfo = mergeDirInfo(dirinfo, fallbackDirInfo)
+      name = firstText(cd.dissname, dirinfo && dirinfo.title)
+      cover = pickPlaylistCover(dirinfo, cd, null)
+    }
+
     if (!cover) {
       const ownPlaylist = await fetchOwnPlaylist(id, authSession)
       cover = pickPlaylistCover(dirinfo, cd, ownPlaylist)
@@ -173,10 +216,11 @@ module.exports = async (query = {}) => {
 
     return success({
       id,
-      name: firstText(cd.dissname, dirinfo && dirinfo.title),
+      name,
       creator: firstText(
         cd.nickname,
         dirinfo && dirinfo.creator && dirinfo.creator.nick,
+        dirinfo && dirinfo.host_nick,
       ),
       cover,
       description: firstText(cd.desc, dirinfo && dirinfo.desc),

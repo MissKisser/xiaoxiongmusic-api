@@ -1,0 +1,351 @@
+{
+  "schemaVersion": 1,
+  "description": "小熊音乐平台模块备份契约：生产端（PC / 移动端）注册的 QQ 音乐与酷狗音乐模块必须在 api 仓 platforms/<platform>/modules/ 下存在同名备份模块。",
+  "normalization": {
+    "clientKeyToModule": "客户端注册表键中的 / 替换为 _ 即归一化模块名（api 仓文件名）",
+    "moduleToRoute": "模块名中的 _ 替换为 / 并拼接平台前缀，与 platforms/index.js 的 routeOf 规则一致",
+    "clientRegistries": {
+      "qqmusic": {
+        "electron": "xiaoxiongmusic-electron/electron/main/apis/qqmusic/index.ts",
+        "capacitor": "xiaoxiongmusic-capacitor/src/utils/platform/qqmusic/index.ts"
+      },
+      "kugou": {
+        "electron": "xiaoxiongmusic-electron/electron/main/apis/kugou/modules/index.ts",
+        "capacitor": "xiaoxiongmusic-capacitor/src/utils/platform/kugou/modules/index.ts"
+      }
+    }
+  },
+  "platforms": {
+    "qqmusic": {
+      "label": "QQ 音乐",
+      "prefix": "/qqmusic",
+      "modulesDir": "platforms/qqmusic/modules",
+      "moduleCount": 33,
+      "modules": [
+        {
+          "key": "album",
+          "module": "album",
+          "route": "/qqmusic/album"
+        },
+        {
+          "key": "artist",
+          "module": "artist",
+          "route": "/qqmusic/artist"
+        },
+        {
+          "key": "comment",
+          "module": "comment",
+          "route": "/qqmusic/comment"
+        },
+        {
+          "key": "daily/recommend",
+          "module": "daily_recommend",
+          "route": "/qqmusic/daily/recommend"
+        },
+        {
+          "key": "home/album",
+          "module": "home_album",
+          "route": "/qqmusic/home/album"
+        },
+        {
+          "key": "home/recommend",
+          "module": "home_recommend",
+          "route": "/qqmusic/home/recommend"
+        },
+        {
+          "key": "home/singer",
+          "module": "home_singer",
+          "route": "/qqmusic/home/singer"
+        },
+        {
+          "key": "home/square",
+          "module": "home_square",
+          "route": "/qqmusic/home/square"
+        },
+        {
+          "key": "hot/search",
+          "module": "hot_search",
+          "route": "/qqmusic/hot/search"
+        },
+        {
+          "key": "leaderboard",
+          "module": "leaderboard",
+          "route": "/qqmusic/leaderboard"
+        },
+        {
+          "key": "leaderboard/detail",
+          "module": "leaderboard_detail",
+          "route": "/qqmusic/leaderboard/detail"
+        },
+        {
+          "key": "leaderboard/list",
+          "module": "leaderboard_list",
+          "route": "/qqmusic/leaderboard/list"
+        },
+        {
+          "key": "login/qr/check",
+          "module": "login_qr_check",
+          "route": "/qqmusic/login/qr/check"
+        },
+        {
+          "key": "login/qr/key",
+          "module": "login_qr_key",
+          "route": "/qqmusic/login/qr/key"
+        },
+        {
+          "key": "lyric",
+          "module": "lyric",
+          "route": "/qqmusic/lyric"
+        },
+        {
+          "key": "match",
+          "module": "match",
+          "route": "/qqmusic/match"
+        },
+        {
+          "key": "playlist/create",
+          "module": "playlist_create",
+          "route": "/qqmusic/playlist/create"
+        },
+        {
+          "key": "playlist/delete",
+          "module": "playlist_delete",
+          "route": "/qqmusic/playlist/delete"
+        },
+        {
+          "key": "playlist/detail",
+          "module": "playlist_detail",
+          "route": "/qqmusic/playlist/detail"
+        },
+        {
+          "key": "playlist/edit/info",
+          "module": "playlist_edit_info",
+          "route": "/qqmusic/playlist/edit/info"
+        },
+        {
+          "key": "playlist/rename",
+          "module": "playlist_rename",
+          "route": "/qqmusic/playlist/rename"
+        },
+        {
+          "key": "playlist/subscribe",
+          "module": "playlist_subscribe",
+          "route": "/qqmusic/playlist/subscribe"
+        },
+        {
+          "key": "playlist/tracks",
+          "module": "playlist_tracks",
+          "route": "/qqmusic/playlist/tracks"
+        },
+        {
+          "key": "search",
+          "module": "search",
+          "route": "/qqmusic/search"
+        },
+        {
+          "key": "song/detail",
+          "module": "song_detail",
+          "route": "/qqmusic/song/detail"
+        },
+        {
+          "key": "song/info",
+          "module": "song_info",
+          "route": "/qqmusic/song/info"
+        },
+        {
+          "key": "song/list",
+          "module": "song_list",
+          "route": "/qqmusic/song/list"
+        },
+        {
+          "key": "song/url",
+          "module": "song_url",
+          "route": "/qqmusic/song/url"
+        },
+        {
+          "key": "songfm",
+          "module": "songfm",
+          "route": "/qqmusic/songfm"
+        },
+        {
+          "key": "subscription/status",
+          "module": "subscription_status",
+          "route": "/qqmusic/subscription/status"
+        },
+        {
+          "key": "user/detail",
+          "module": "user_detail",
+          "route": "/qqmusic/user/detail"
+        },
+        {
+          "key": "user/liked/songs",
+          "module": "user_liked_songs",
+          "route": "/qqmusic/user/liked/songs"
+        },
+        {
+          "key": "user/playlist/list",
+          "module": "user_playlist_list",
+          "route": "/qqmusic/user/playlist/list"
+        }
+      ]
+    },
+    "kugou": {
+      "label": "酷狗音乐",
+      "prefix": "/kugou",
+      "modulesDir": "platforms/kugou/modules",
+      "moduleCount": 30,
+      "modules": [
+        {
+          "key": "album",
+          "module": "album",
+          "route": "/kugou/album"
+        },
+        {
+          "key": "artist",
+          "module": "artist",
+          "route": "/kugou/artist"
+        },
+        {
+          "key": "audiobook/category",
+          "module": "audiobook_category",
+          "route": "/kugou/audiobook/category"
+        },
+        {
+          "key": "audiobook/detail",
+          "module": "audiobook_detail",
+          "route": "/kugou/audiobook/detail"
+        },
+        {
+          "key": "audiobook/list",
+          "module": "audiobook_list",
+          "route": "/kugou/audiobook/list"
+        },
+        {
+          "key": "comment",
+          "module": "comment",
+          "route": "/kugou/comment"
+        },
+        {
+          "key": "daily/recommend",
+          "module": "daily_recommend",
+          "route": "/kugou/daily/recommend"
+        },
+        {
+          "key": "home/album",
+          "module": "home_album",
+          "route": "/kugou/home/album"
+        },
+        {
+          "key": "home/theme",
+          "module": "home_theme",
+          "route": "/kugou/home/theme"
+        },
+        {
+          "key": "hot/artists",
+          "module": "hot_artists",
+          "route": "/kugou/hot/artists"
+        },
+        {
+          "key": "hot/search",
+          "module": "hot_search",
+          "route": "/kugou/hot/search"
+        },
+        {
+          "key": "leaderboard/detail",
+          "module": "leaderboard_detail",
+          "route": "/kugou/leaderboard/detail"
+        },
+        {
+          "key": "leaderboard/list",
+          "module": "leaderboard_list",
+          "route": "/kugou/leaderboard/list"
+        },
+        {
+          "key": "login/qr/check",
+          "module": "login_qr_check",
+          "route": "/kugou/login/qr/check"
+        },
+        {
+          "key": "login/qr/key",
+          "module": "login_qr_key",
+          "route": "/kugou/login/qr/key"
+        },
+        {
+          "key": "lyric",
+          "module": "lyric",
+          "route": "/kugou/lyric"
+        },
+        {
+          "key": "playlist",
+          "module": "playlist",
+          "route": "/kugou/playlist"
+        },
+        {
+          "key": "playlist/create",
+          "module": "playlist_create",
+          "route": "/kugou/playlist/create"
+        },
+        {
+          "key": "playlist/delete",
+          "module": "playlist_delete",
+          "route": "/kugou/playlist/delete"
+        },
+        {
+          "key": "playlist/detail",
+          "module": "playlist_detail",
+          "route": "/kugou/playlist/detail"
+        },
+        {
+          "key": "playlist/rename",
+          "module": "playlist_rename",
+          "route": "/kugou/playlist/rename"
+        },
+        {
+          "key": "playlist/square",
+          "module": "playlist_square",
+          "route": "/kugou/playlist/square"
+        },
+        {
+          "key": "playlist/subscribe",
+          "module": "playlist_subscribe",
+          "route": "/kugou/playlist/subscribe"
+        },
+        {
+          "key": "playlist/tracks",
+          "module": "playlist_tracks",
+          "route": "/kugou/playlist/tracks"
+        },
+        {
+          "key": "search",
+          "module": "search",
+          "route": "/kugou/search"
+        },
+        {
+          "key": "song/url",
+          "module": "song_url",
+          "route": "/kugou/song/url"
+        },
+        {
+          "key": "songfm",
+          "module": "songfm",
+          "route": "/kugou/songfm"
+        },
+        {
+          "key": "user/detail",
+          "module": "user_detail",
+          "route": "/kugou/user/detail"
+        },
+        {
+          "key": "user/playlist/list",
+          "module": "user_playlist_list",
+          "route": "/kugou/user/playlist/list"
+        },
+        {
+          "key": "user/profile",
+          "module": "user_profile",
+          "route": "/kugou/user/profile"
+        }
+      ]
+    }
+  }
+}
