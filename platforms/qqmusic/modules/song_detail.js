@@ -16,6 +16,7 @@ const {
 } = require('../../shared/response')
 const { parseCookie } = require('../../shared/cookie')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('qqmusic')
 
@@ -172,10 +173,16 @@ module.exports = async (query = {}) => {
       return failure(404, { code: 404, message: '歌曲不存在' })
     }
 
+    const { name, explicit } = resolveExplicitTitle(
+      track.name ?? track.title ?? '',
+      [track.title_extra, track.title],
+    )
+
     return success({
       id: track.id ?? songId ?? 0,
       mid: track.mid ?? mid,
-      name: track.name ?? track.title ?? '',
+      name,
+      ...(explicit ? { explicit: true } : {}),
       artist: (track.singer ?? [])
         .map((item) => item.name ?? '')
         .filter(Boolean)

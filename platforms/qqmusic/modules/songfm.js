@@ -18,6 +18,7 @@ const { qmRequest } = require('../core/request')
 const { readSession } = require('../core/session')
 const { success, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('qqmusic')
 
@@ -63,9 +64,14 @@ const normalizeCard = (card) => {
   const source = card || {}
   const songId = Number(source.id ?? 0)
   if (!songId) return null
+  const { name, explicit } = resolveExplicitTitle(
+    stripHighlight(source.title ?? ''),
+    [stripHighlight(source.title_extra)],
+  )
   return {
     id: String(songId),
-    name: stripHighlight(source.title ?? ''),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: stripHighlight(source.subtitle ?? ''),
     cover: source.cover ?? '',
   }
@@ -97,12 +103,22 @@ const fetchSongDetail = async (songId, session) => {
 const normalizeTrack = (track, fallback) => {
   const album = (track && track.album) || {}
   const pictureMid = album.mid || album.pmid || ''
+  const { name, explicit: trackExplicit } = resolveExplicitTitle(
+    stripHighlight(
+      (track && (track.title || track.name)) || fallback.name || '',
+    ),
+    [
+      stripHighlight(track && track.title_extra),
+      stripHighlight(track && track.title),
+      stripHighlight(track && track.name),
+    ],
+  )
+  const explicit = trackExplicit || Boolean(fallback.explicit)
   return {
     id: String((track && track.id) ?? fallback.id ?? ''),
     mid: (track && track.mid) ?? '',
-    name: stripHighlight(
-      (track && (track.title || track.name)) || fallback.name || '',
-    ),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: formatSingerName(track && track.singer) || fallback.artist || '',
     artists: (Array.isArray(track && track.singer) ? track.singer : []).map(
       (item) => ({

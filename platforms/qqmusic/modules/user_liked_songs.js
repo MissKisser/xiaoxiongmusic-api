@@ -15,6 +15,7 @@ const {
 } = require('../../shared/response')
 const { parseCookie } = require('../../shared/cookie')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('qqmusic')
 
@@ -57,18 +58,25 @@ const normalizeSongSingers = (singers) =>
  * @param {Record<string, any>} song 接口返回的歌曲
  * @returns {Record<string, any>} 归一化后的歌曲
  */
-const normalizeSong = (song) => ({
-  id: song.id ?? 0,
-  mid: song.mid ?? '',
-  name: song.name ?? '',
-  artist: (song.singer ?? [])
-    .map((item) => item.name ?? '')
-    .filter(Boolean)
-    .join(' / '),
-  artists: normalizeSongSingers(song.singer),
-  album: song.album ?? '',
-  duration: (song.interval ?? 0) * 1000,
-})
+const normalizeSong = (song) => {
+  const { name, explicit } = resolveExplicitTitle(song.name ?? '', [
+    song.title_extra,
+    song.title,
+  ])
+  return {
+    id: song.id ?? 0,
+    mid: song.mid ?? '',
+    name,
+    ...(explicit ? { explicit: true } : {}),
+    artist: (song.singer ?? [])
+      .map((item) => item.name ?? '')
+      .filter(Boolean)
+      .join(' / '),
+    artists: normalizeSongSingers(song.singer),
+    album: song.album ?? '',
+    duration: (song.interval ?? 0) * 1000,
+  }
+}
 
 module.exports = async (query = {}) => {
   const session = readSession(query)

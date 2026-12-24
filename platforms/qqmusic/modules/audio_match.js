@@ -19,6 +19,7 @@
 const fs = require('node:fs')
 const { success, badRequest, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('qqmusic')
 
@@ -294,7 +295,7 @@ const pickHits = (body) => (Array.isArray(body.songlist) ? body.songlist : [])
 const normalizeHit = (raw, matchType) => {
   const source = raw || {}
   const songId = String(source.songid ?? '')
-  const name = decodeB64(source.songname)
+  const { name, explicit } = resolveExplicitTitle(decodeB64(source.songname))
   const artist = decodeB64(source.singername)
   const album = decodeB64(source.albumname)
   const albumMid = source.albummid || ''
@@ -318,6 +319,7 @@ const normalizeHit = (raw, matchType) => {
     songId,
     songMid: source.songmid ?? '',
     name,
+    ...(explicit ? { explicit: true } : {}),
     artist,
     artists,
     album,

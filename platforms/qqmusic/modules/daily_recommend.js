@@ -32,6 +32,7 @@ const {
   upstreamError,
 } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('qqmusic')
 
@@ -79,10 +80,19 @@ const normalizeTrack = (track) => {
   const album = source.album || {}
   const albumMid = album.mid || album.pmid || ''
 
+  const { name, explicit } = resolveExplicitTitle(
+    stripHighlight(source.title || source.name || ''),
+    [
+      stripHighlight(source.title_extra),
+      stripHighlight(source.title),
+      stripHighlight(source.name),
+    ],
+  )
   return {
     id: String(songId),
     mid: String(mid),
-    name: stripHighlight(source.title || source.name || ''),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: formatSingerName(source.singer),
     artists: (Array.isArray(source.singer) ? source.singer : []).map(
       (item) => ({

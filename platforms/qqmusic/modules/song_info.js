@@ -9,6 +9,7 @@ const { qmRequest } = require('../core/request')
 const { readSession } = require('../core/session')
 const { success, badRequest, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('qqmusic')
 
@@ -42,10 +43,19 @@ const normalizeTrack = (track) => {
   const source = track || {}
   const album = source.album || {}
   const file = source.file || {}
+  const { name, explicit } = resolveExplicitTitle(
+    stripHighlight(source.title || source.name || ''),
+    [
+      stripHighlight(source.title_extra),
+      stripHighlight(source.title),
+      stripHighlight(source.name),
+    ],
+  )
   return {
     id: String(source.id ?? ''),
     mid: source.mid ?? '',
-    name: stripHighlight(source.title || source.name || ''),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: formatSingerName(source.singer),
     artists: (Array.isArray(source.singer) ? source.singer : []).map(
       (item) => ({

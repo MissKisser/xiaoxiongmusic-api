@@ -14,6 +14,7 @@ const { qmRequest } = require('../core/request')
 const { readSession } = require('../core/session')
 const { success, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('qqmusic')
 
@@ -52,10 +53,19 @@ const formatSingerName = (singers) => {
 const normalizeSong = (song) => {
   const source = song || {}
   const album = source.album || {}
+  const { name, explicit } = resolveExplicitTitle(
+    stripHighlight(source.title || source.name || ''),
+    [
+      stripHighlight(source.title_extra),
+      stripHighlight(source.title),
+      stripHighlight(source.name),
+    ],
+  )
   return {
     id: String(source.id ?? ''),
     mid: source.mid ?? '',
-    name: stripHighlight(source.title || source.name || ''),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: formatSingerName(source.singer),
     artists: (Array.isArray(source.singer) ? source.singer : []).map(
       (item) => ({
@@ -79,10 +89,15 @@ const normalizeSong = (song) => {
  */
 const normalizeRank = (item) => {
   const source = item || {}
+  const { name: title, explicit } = resolveExplicitTitle(
+    stripHighlight(source.title ?? ''),
+    [stripHighlight(source.title_extra), stripHighlight(source.title)],
+  )
   return {
     rank: source.rank ?? 0,
     songId: String(source.songId ?? ''),
-    title: stripHighlight(source.title ?? ''),
+    title,
+    ...(explicit ? { explicit: true } : {}),
     singer: stripHighlight(source.singerName ?? ''),
     singerMid: source.singerMid ?? '',
     albumMid: source.albumMid ?? '',

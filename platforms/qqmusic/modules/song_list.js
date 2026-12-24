@@ -15,6 +15,7 @@ const { readSession } = require('../core/session')
 const { sessionToCookieHeader } = require('../core/credential')
 const { success, badRequest, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('qqmusic')
 
@@ -116,10 +117,15 @@ const normalizeSquareItem = (item) => {
  */
 const normalizeSong = (item) => {
   const source = item || {}
+  const { name, explicit } = resolveExplicitTitle(
+    stripHighlight(source.songname ?? ''),
+    [stripHighlight(source.title_extra), stripHighlight(source.title)],
+  )
   return {
     id: String(source.songid ?? ''),
     mid: source.songmid ?? '',
-    name: stripHighlight(source.songname ?? ''),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: formatSingerName(source.singer),
     artists: (Array.isArray(source.singer) ? source.singer : []).map(
       (singer) => ({
