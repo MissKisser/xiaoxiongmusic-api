@@ -114,6 +114,15 @@ const normalizeArtistSong = (raw, artistId, defaultCover) => {
   const { name, explicit } = resolveExplicitTitle(decodeName(raw.audio_name), [
     trans.songname_suffix,
   ])
+  let artists
+  if (authors.length) {
+    artists = authors.map((author) => ({
+      id: author.author_id === undefined ? artistId : String(author.author_id),
+      name: decodeName(author.author_name),
+    }))
+  } else {
+    artists = [{ id: artistId, name: artistName }]
+  }
 
   return {
     id: String(raw.audio_id || raw.hash || ''),
@@ -124,15 +133,7 @@ const normalizeArtistSong = (raw, artistId, defaultCover) => {
     ...(explicit ? { explicit: true } : {}),
     artist: artistName,
     artistId,
-    artists: authors.length
-      ? authors.map((author) => ({
-          id:
-            author.author_id === undefined
-              ? artistId
-              : String(author.author_id),
-          name: decodeName(author.author_name),
-        }))
-      : [{ id: artistId, name: artistName }],
+    artists,
     album: decodeName(raw.album_name),
     albumId: String(raw.album_id || ''),
     cover: fillCover(coverTemplate, 300),
@@ -292,15 +293,14 @@ module.exports = async (query = {}) => {
 
   const name = decodeName(detail.author_name || rawId)
   const avatar = fillCover(detail.sizable_avatar, 300)
-  const intro = decodeName(
-    detail.intro ||
-      (Array.isArray(detail.long_intro)
-        ? detail.long_intro
-            .map((item) => item.content)
-            .filter(Boolean)
-            .join('\n\n')
-        : ''),
-  )
+  let introSource = detail.intro || ''
+  if (!introSource && Array.isArray(detail.long_intro)) {
+    introSource = detail.long_intro
+      .map((item) => item.content)
+      .filter(Boolean)
+      .join('\n\n')
+  }
+  const intro = decodeName(introSource)
 
   return success({
     code: 200,

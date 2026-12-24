@@ -235,14 +235,17 @@ const normalizeFromLegacy = (raw) => {
   )
   const singers = Array.isArray(raw.Singers) ? raw.Singers : []
   const artistName = formatSingerName(singers)
-  const artists = singers.length
-    ? singers.map((s) => ({
-        id: s.id !== undefined ? String(s.id) : s.name || undefined,
-        name: decodeName(s.name || ''),
-      }))
-    : artistName
-      ? [{ id: artistName, name: artistName }]
-      : []
+  let artists
+  if (singers.length) {
+    artists = singers.map((s) => ({
+      id: s.id !== undefined ? String(s.id) : s.name || undefined,
+      name: decodeName(s.name || ''),
+    }))
+  } else if (artistName) {
+    artists = [{ id: artistName, name: artistName }]
+  } else {
+    artists = []
+  }
 
   return {
     id: String(raw.Audioid || raw.FileHash || ''),
@@ -456,14 +459,13 @@ const searchAlbums = async (keywords, page, limit, session) => {
 
   const list = pickList(res).slice(0, limit)
   const albums = list.map((raw) => {
-    const singerStr =
-      raw.singer ||
-      (raw.singers
-        ? raw.singers
-            .map((s) => s.name)
-            .filter(Boolean)
-            .join(' / ')
-        : '')
+    let singerStr = raw.singer || ''
+    if (!singerStr && raw.singers) {
+      singerStr = raw.singers
+        .map((s) => s.name)
+        .filter(Boolean)
+        .join(' / ')
+    }
     const artistId = raw.singerid || (raw.singerids && raw.singerids[0])
     return {
       id: String(raw.albumid ?? ''),

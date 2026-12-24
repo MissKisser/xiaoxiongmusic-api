@@ -77,6 +77,15 @@ const normalizeComment = (raw) => {
     avatar: source.user_pic ?? '',
   }
 
+  let images = []
+  if (Array.isArray(source.images)) {
+    images = source.images.map((image) => ({
+      url: image?.url ?? '',
+      width: image?.width ?? 0,
+      height: image?.height ?? 0,
+    }))
+  }
+
   return {
     id: String(source.id ?? ''),
     content: source.content ?? '',
@@ -92,13 +101,7 @@ const normalizeComment = (raw) => {
     isAuthor: Boolean(source.author_name),
     user,
     /** 附图 */
-    images: Array.isArray(source.images)
-      ? source.images.map((image) => ({
-          url: image?.url ?? '',
-          width: image?.width ?? 0,
-          height: image?.height ?? 0,
-        }))
-      : [],
+    images,
     /** 楼中楼回复 */
     replies: Array.isArray(source.replys)
       ? source.replys.map(normalizeComment)

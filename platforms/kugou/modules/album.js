@@ -213,6 +213,15 @@ const normalizeGatewaySong = (raw, fallbackCover, fallbackAlbumName) => {
   const { name, explicit } = resolveExplicitTitle(decodeName(base.audio_name), [
     trans.songname_suffix,
   ])
+  let artists
+  if (authors.length) {
+    artists = authors.map((author) => ({
+      id: author.author_id === undefined ? '' : String(author.author_id),
+      name: decodeName(author.author_name),
+    }))
+  } else {
+    artists = splitArtistNames(artistName).map((name) => ({ id: '', name }))
+  }
 
   return {
     id: String(base.audio_id || audio.hash || ''),
@@ -224,12 +233,7 @@ const normalizeGatewaySong = (raw, fallbackCover, fallbackAlbumName) => {
     name,
     ...(explicit ? { explicit: true } : {}),
     artist: artistName,
-    artists: authors.length
-      ? authors.map((author) => ({
-          id: author.author_id === undefined ? '' : String(author.author_id),
-          name: decodeName(author.author_name),
-        }))
-      : splitArtistNames(artistName).map((name) => ({ id: '', name })),
+    artists,
     album: pickAlbumName(raw) || fallbackAlbumName,
     albumId: String(base.album_id || ''),
     cover: fillCover(coverTemplate, 300),
@@ -403,15 +407,18 @@ module.exports = async (query = {}) => {
   const songsAreGateway = songsSource === 'gateway'
   const coverTemplate = detailIsGateway ? detail.sizable_cover : detail.imgurl
   const authors = Array.isArray(detail.authors) ? detail.authors : []
-  const artistName = detailIsGateway
-    ? decodeName(
-        detail.author_name ||
-          authors
-            .map((author) => author.author_name)
-            .filter(Boolean)
-            .join(' / '),
-      )
-    : decodeName(detail.singername)
+  let artistName
+  if (!detailIsGateway) {
+    artistName = decodeName(detail.singername)
+  } else if (detail.author_name) {
+    artistName = decodeName(detail.author_name)
+  } else {
+    const authorNames = authors
+      .map((author) => author.author_name)
+      .filter(Boolean)
+      .join(' / ')
+    artistName = decodeName(authorNames)
+  }
 
   // 专辑名只有详情接口提供（歌曲条目不带），网关为 `album_name`，
   // mobilecdn 为 `albumname`
@@ -426,6 +433,18 @@ module.exports = async (query = {}) => {
   )
 
   const name = albumName
+  let artists
+  if (detailIsGateway) {
+    artists = authors.map((author) => ({
+      id: author.author_id === undefined ? '' : String(author.author_id),
+      name: decodeName(author.author_name),
+    }))
+  } else {
+    artists = splitArtistNames(decodeName(detail.singername)).map((name) => ({
+      id: detail.singerid === undefined ? name : String(detail.singerid),
+      name,
+    }))
+  }
 
   return success({
     code: 200,
@@ -434,15 +453,7 @@ module.exports = async (query = {}) => {
     cover: fillCover(coverTemplate, 300),
     coverOriginal: fillCover(coverTemplate, 480),
     artist: artistName,
-    artists: detailIsGateway
-      ? authors.map((author) => ({
-          id: author.author_id === undefined ? '' : String(author.author_id),
-          name: decodeName(author.author_name),
-        }))
-      : splitArtistNames(decodeName(detail.singername)).map((name) => ({
-          id: detail.singerid === undefined ? name : String(detail.singerid),
-          name,
-        })),
+    artists,
     publishTime: detailIsGateway ? detail.publish_date : detail.publishtime,
     description: decodeName(detail.intro),
     language: decodeName(detail.language),
