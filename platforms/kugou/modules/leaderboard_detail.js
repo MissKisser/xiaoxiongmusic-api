@@ -20,6 +20,7 @@
 const { kgRequest } = require('../core/request')
 const { success, badRequest, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('kugou')
 
@@ -102,9 +103,12 @@ const normalizeSong = (raw) => {
   }))
 
   const filename = String(source.filename || '')
-  const name = decodeName(
-    source.songname ||
-      (filename ? filename.split(' - ').slice(1).join(' - ') : ''),
+  const { name, explicit } = resolveExplicitTitle(
+    decodeName(
+      source.songname ||
+        (filename ? filename.split(' - ').slice(1).join(' - ') : ''),
+    ),
+    [trans.songname_suffix, decodeName(source.songname || '')],
   )
 
   const coverTemplate = trans.union_cover || source.album_sizable_cover || ''
@@ -134,6 +138,7 @@ const normalizeSong = (raw) => {
     mixSongId: String(source.album_audio_id || ''),
     hash: String(source.hash || ''),
     name,
+    ...(explicit ? { explicit: true } : {}),
     artist: artistName,
     artists,
     album: '',
@@ -217,6 +222,7 @@ module.exports = async (query = {}) => {
       rank: song.rank,
       songId: song.mixSongId,
       title: song.name,
+      ...(song.explicit ? { explicit: true } : {}),
       singer: song.artist,
       singerMid: '',
       albumMid: '',

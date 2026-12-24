@@ -23,6 +23,7 @@ const { readSession } = require('../core/session')
 const { extractSongTitle } = require('../core/song_title')
 const { success, badRequest, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('kugou')
 
@@ -279,9 +280,13 @@ const normalizeSpecialSong = (raw, fallbackCover, albums) => {
   const artistName = formatArtist(raw.singername, raw.filename)
   // 公开歌单条目没有歌手字段，只有 `filename`（形态为「歌手 - 歌名」，无扩展名），
   // 剥离规则由 `../core/song_title` 统一提供：按「首段是歌手」的约定取歌名。
-  const songName =
+  const rawSongName =
     decodeName(extractSongTitle(raw.filename, { artistPrefix: true })) ||
     decodeName(raw.songname || '')
+  const { name: songName, explicit } = resolveExplicitTitle(rawSongName, [
+    trans.songname_suffix,
+    decodeName(raw.songname || ''),
+  ])
 
   return {
     id: String(raw.audio_id || raw.hash || ''),
@@ -291,6 +296,7 @@ const normalizeSpecialSong = (raw, fallbackCover, albums) => {
     mixSongId: String(raw.album_audio_id || ''),
     hash: raw.hash || '',
     name: songName,
+    ...(explicit ? { explicit: true } : {}),
     artist: artistName,
     artists: artistName
       ? artistName.split(' / ').map((name) => ({ id: '', name }))

@@ -20,6 +20,7 @@ const { kgGatewayRequest, kgRequest, kgErrorCode } = require('../core/request')
 const { readSession } = require('../core/session')
 const { success, badRequest, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('kugou')
 
@@ -143,8 +144,9 @@ const normalizeMobileSong = (raw, fallbackCover, fallbackAlbumName) => {
   const artistName = decodeName(
     raw.singername || filename.split(' - ')[0] || '',
   )
-  const songName = decodeName(
-    raw.songname || filename.split(' - ').slice(1).join(' - '),
+  const { name: songName, explicit } = resolveExplicitTitle(
+    decodeName(raw.songname || filename.split(' - ').slice(1).join(' - ')),
+    [trans.songname_suffix, decodeName(raw.songname || '')],
   )
 
   return {
@@ -155,6 +157,7 @@ const normalizeMobileSong = (raw, fallbackCover, fallbackAlbumName) => {
     mixSongId: String(raw.album_audio_id || ''),
     hash: raw.hash || '',
     name: songName,
+    ...(explicit ? { explicit: true } : {}),
     artist: artistName,
     artists: splitArtistNames(artistName).map((name) => ({ id: '', name })),
     album: pickAlbumName(raw) || fallbackAlbumName,
@@ -207,6 +210,9 @@ const normalizeGatewaySong = (raw, fallbackCover, fallbackAlbumName) => {
       .filter(Boolean)
       .join(' / ') || base.author_name,
   )
+  const { name, explicit } = resolveExplicitTitle(decodeName(base.audio_name), [
+    trans.songname_suffix,
+  ])
 
   return {
     id: String(base.audio_id || audio.hash || ''),
@@ -215,7 +221,8 @@ const normalizeGatewaySong = (raw, fallbackCover, fallbackAlbumName) => {
     /** 歌曲主键（album_audio_id 口径），查评论、签播放地址都用它 */
     mixSongId: String(base.album_audio_id || ''),
     hash: audio.hash_128 || audio.hash || '',
-    name: decodeName(base.audio_name),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: artistName,
     artists: authors.length
       ? authors.map((author) => ({

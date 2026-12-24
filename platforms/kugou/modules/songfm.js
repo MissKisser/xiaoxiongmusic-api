@@ -94,6 +94,7 @@ const { kgGatewayRequest } = require('../core/request')
 const { readSession } = require('../core/session')
 const { success, badRequest, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('kugou')
 
@@ -250,6 +251,14 @@ const normalizeFeedSong = (raw) => {
   const baseQuality = qualities['128'] || {}
 
   const coverTemplate = trans.union_cover || song.album_cover || ''
+  const { name, explicit } = resolveExplicitTitle(
+    decodeName(base.songname || song.songname || ''),
+    [
+      trans.songname_suffix,
+      decodeName(base.songname || ''),
+      decodeName(song.songname || ''),
+    ],
+  )
 
   return {
     id: String(base.album_audio_id || ''),
@@ -259,7 +268,8 @@ const normalizeFeedSong = (raw) => {
     /** 歌曲主键（album_audio_id 口径），签播放地址用它 */
     mixSongId: String(base.album_audio_id || ''),
     hash,
-    name: decodeName(base.songname || song.songname || ''),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: artistName,
     artists: artistNames.map((name) => ({ id: '', name })),
     album: decodeName(base.album_name || ''),
@@ -334,6 +344,10 @@ const normalizePoolSong = (raw, source) => {
   const trialDuration = Number(hashOffset.end_ms || 0)
 
   const coverTemplate = entry.sizable_cover || trans.union_cover || ''
+  const { name, explicit } = resolveExplicitTitle(
+    decodeName(entry.songname || ''),
+    [trans.songname_suffix],
+  )
 
   return {
     id: String(entry.album_audio_id || ''),
@@ -342,7 +356,8 @@ const normalizePoolSong = (raw, source) => {
     albumAudioId: Number(entry.album_audio_id || 0),
     mixSongId: String(entry.album_audio_id || ''),
     hash,
-    name: decodeName(entry.songname || ''),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: artistName,
     artists,
     album: decodeName(entry.album_name || ''),

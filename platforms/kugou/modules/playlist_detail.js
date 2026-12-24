@@ -29,6 +29,7 @@ const {
   upstreamError,
 } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 const { businessError } = require('./user_playlist_list')
 const { readMyLists } = require('./user_playlist_list')
 const publicPlaylist = require('./playlist')
@@ -181,6 +182,10 @@ const extractAlbumName = (song) => {
  * @returns {any} 对外歌曲对象
  */
 const mapSong = (song) => {
+  const trans = song.trans_param || {}
+  const { name, explicit } = resolveExplicitTitle(extractSongName(song), [
+    trans.songname_suffix,
+  ])
   const singerinfo = Array.isArray(song.singerinfo) ? song.singerinfo : []
   const coverOriginal = String(song.cover || '')
   return {
@@ -193,7 +198,8 @@ const mapSong = (song) => {
     mixSongId: String(song.mixsongid || ''),
     /** 歌曲主键的数字形态，语义与 `mixSongId` 相同 */
     albumAudioId: Number(song.mixsongid || 0),
-    name: extractSongName(song),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist:
       song.singername ||
       singerinfo

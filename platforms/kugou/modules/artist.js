@@ -16,6 +16,7 @@ const { readSession } = require('../core/session')
 const { signParamsKey } = require('../core/crypto')
 const { success, badRequest, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('kugou')
 
@@ -110,13 +111,17 @@ const normalizeArtistSong = (raw, artistId, defaultCover) => {
       .filter(Boolean)
       .join(' / ') || raw.author_name,
   )
+  const { name, explicit } = resolveExplicitTitle(decodeName(raw.audio_name), [
+    trans.songname_suffix,
+  ])
 
   return {
     id: String(raw.audio_id || raw.hash || ''),
     audioId: Number(raw.audio_id || 0),
     albumAudioId: Number(raw.album_audio_id || 0),
     hash: raw.hash_128 || raw.hash || '',
-    name: decodeName(raw.audio_name),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: artistName,
     artistId,
     artists: authors.length

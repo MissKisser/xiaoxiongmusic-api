@@ -24,6 +24,7 @@ const { kgGatewayRequest, kgRequest, kgErrorCode } = require('../core/request')
 const { KG_MOBILECDN_URL, KG_SEARCH_URL } = require('../core/config')
 const { success, badRequest, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('kugou')
 
@@ -164,7 +165,12 @@ const normalizeFromMobile = (raw) => {
   }
 
   const interval = raw.duration ?? 0
-  const coverTpl = raw.trans_param && raw.trans_param.union_cover
+  const trans = raw.trans_param || {}
+  const coverTpl = trans.union_cover
+  const { name, explicit } = resolveExplicitTitle(
+    decodeName(raw.songname || raw.filename || ''),
+    [trans.songname_suffix, decodeName(raw.songname || '')],
+  )
   const artistName = formatMobileArtist(raw.singername)
   const artists = artistName
     ? artistName.split(' / ').map((name) => ({ id: name, name }))
@@ -175,7 +181,8 @@ const normalizeFromMobile = (raw) => {
     audioId: raw.audio_id ?? 0,
     albumAudioId: raw.album_audio_id,
     hash: raw.hash ?? '',
-    name: decodeName(raw.songname || raw.filename || ''),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: artistName,
     artists,
     album: decodeName(raw.album_name ?? ''),
@@ -223,6 +230,9 @@ const normalizeFromLegacy = (raw) => {
     hashes.flac24bit = raw.ResFileHash
   }
 
+  const { name, explicit } = resolveExplicitTitle(
+    decodeName(raw.SongName || ''),
+  )
   const singers = Array.isArray(raw.Singers) ? raw.Singers : []
   const artistName = formatSingerName(singers)
   const artists = singers.length
@@ -239,7 +249,8 @@ const normalizeFromLegacy = (raw) => {
     audioId: raw.Audioid,
     albumAudioId: raw.MixSongID ?? raw.AlbumAudioId,
     hash: raw.FileHash || '',
-    name: decodeName(raw.SongName || ''),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: artistName,
     artists,
     album: decodeName(raw.AlbumName ?? ''),

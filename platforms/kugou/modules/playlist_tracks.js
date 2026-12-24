@@ -29,6 +29,7 @@ const {
   upstreamError,
 } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { stripExplicitLabel } = require('../../shared/explicit')
 const { readMyLists, businessError } = require('./user_playlist_list')
 const { readListSongs } = require('./playlist_detail')
 
@@ -119,9 +120,13 @@ const locateRowByKey = (items, song) => {
  * @returns {any} 命中的曲目，未命中时返回 undefined
  */
 const locateRowByTitle = (items, song) => {
-  if (!song.name) return undefined
+  const targetName = stripExplicitLabel(song.name)
+  if (!targetName) return undefined
   return items.find((row) => {
-    if (extractEntryTitle(row, { nameFields: ['name'] }) !== song.name) {
+    const rowTitle = stripExplicitLabel(
+      extractEntryTitle(row, { nameFields: ['name'] }),
+    )
+    if (rowTitle !== targetName) {
       return false
     }
     if (!song.singer) return true

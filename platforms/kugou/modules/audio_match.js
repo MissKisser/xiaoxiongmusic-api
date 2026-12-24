@@ -19,6 +19,7 @@ const fs = require('node:fs')
 const { kgGatewayBinaryRequest, kgErrorCode } = require('../core/request')
 const { success, badRequest, upstreamError } = require('../../shared/response')
 const { createLogger } = require('../../shared/logger')
+const { resolveExplicitTitle } = require('../../shared/explicit')
 
 const logger = createLogger('kugou')
 
@@ -141,6 +142,7 @@ const validatePcm = (pcm) => {
  * @returns {Record<string, any>} 归一化后的歌曲
  */
 const normalizeHit = (raw) => {
+  const trans = raw.trans_param || {}
   const hashes = {}
   const sizes = {}
 
@@ -183,13 +185,18 @@ const normalizeHit = (raw) => {
         0,
     ) || 0
   const hash = raw.hash_128 || raw.hash_320 || raw.hash_flac || ''
+  const { name, explicit } = resolveExplicitTitle(
+    decodeName(raw.songname || ''),
+    [trans.songname_suffix],
+  )
 
   return {
     id: String(raw.songid ?? raw.ori_mixsongid ?? hash),
     songId: String(raw.songid ?? ''),
     mixSongId: String(raw.ori_mixsongid ?? raw.mixsongid ?? ''),
     hash,
-    name: decodeName(raw.songname || ''),
+    name,
+    ...(explicit ? { explicit: true } : {}),
     artist: artistName.join(' / '),
     artists,
     album: decodeName(albumName),
