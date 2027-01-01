@@ -6,10 +6,8 @@ module.exports = (query, request) => {
   const like = parseLikeOption(query.like)
   if (like === null) return invalidLikeOption()
   const data = {
-    alg: 'itembased',
     trackId: query.id,
     like,
-    time: '3',
   }
-  return request(`/api/radio/like`, data, createOption(query, 'weapi'))
+  return request(`/api/song/like`, data, createOption(query, 'eapi', 'v3'))
 }

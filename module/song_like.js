@@ -7,8 +7,7 @@ module.exports = (query, request) => {
   if (like === null) return invalidLikeOption()
   const data = {
     trackId: query.id,
-    userid: query.uid,
     like,
   }
-  return request(`/api/song/like`, data, createOption(query))
+  return request(`/api/song/like`, data, createOption(query, 'eapi', 'v3'))
 }

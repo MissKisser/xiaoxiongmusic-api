@@ -2,12 +2,12 @@
 
 const createOption = require('../util/option.js')
 module.exports = (query, request) => {
-  query.like = query.like == 'false' ? false : true
+  const { parseLikeOption, invalidLikeOption } = require('../util/like-option')
+  const like = parseLikeOption(query.like)
+  if (like === null) return invalidLikeOption()
   const data = {
-    alg: 'itembased',
     trackId: query.id,
-    like: query.like,
-    time: '3',
+    like,
   }
-  return request(`/api/v1/radio/like`, data, createOption(query, 'xeapi', 'v3'))
+  return request(`/api/song/like`, data, createOption(query, 'eapi', 'v3'))
 }

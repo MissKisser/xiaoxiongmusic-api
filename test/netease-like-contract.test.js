@@ -8,7 +8,10 @@ for (const route of ['like', 'song_like']) {
       it(`按原意传递 ${String(value)}`, async () => {
         const query = { id: '123', uid: '456', like: value }
         const response = { status: 200, body: { code: 200 }, cookie: [] }
-        const result = await likeSong(query, (_url, data) => {
+        const result = await likeSong(query, (url, data, option) => {
+          assert.strictEqual(url, '/api/song/like')
+          assert.strictEqual(option.crypto, 'eapi')
+          assert.strictEqual(option.checkToken, 'v3')
           assert.strictEqual(data.like, value !== false && value !== 'false')
           assert.strictEqual(data.trackId, '123')
           return response
