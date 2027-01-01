@@ -348,6 +348,28 @@ describe('酷狗脏标归一化', () => {
     assert.strictEqual(res.body.results[0].explicit, true)
   })
 
+  it('按 fileid 删歌后，等待目标条目实际从读回列表消失', async () => {
+    let readCount = 0
+    handler = (url) => {
+      if (url.includes('/v4/delete_songs')) return { error_code: 0, status: 1 }
+      if (url.includes('/v4/get_list_all_file')) {
+        const info = ++readCount < 3 ? [{ fileid: 777, hash: 'TEST_HASH' }] : []
+        return { error_code: 0, data: { count: info.length, info } }
+      }
+      assert.fail('意外的酷狗请求')
+    }
+    const playlistTracks = require('../platforms/kugou/modules/playlist_tracks')
+    const result = await playlistTracks({
+      cookie: 'token=test_token; userid=123',
+      id: 123,
+      op: 'del',
+      songs: [{ hash: 'TEST_HASH', fileid: 777 }],
+    })
+    assert.strictEqual(result.status, 200)
+    assert.strictEqual(result.body.count, 0)
+    assert.strictEqual(readCount, 3)
+  })
+
   it('playlist_tracks 删歌兜底应在歌名带或不带 (Explicit) 时均能匹配', async () => {
     let deleted = false
     let deletedFileIds = null

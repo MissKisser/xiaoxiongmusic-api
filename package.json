@@ -1,6 +1,6 @@
 {
   "name": "xiaoxiongmusic-api",
-  "version": "4.41.1",
+  "version": "4.41.2",
   "description": "小熊音乐三平台接口层 —— 网易云 / QQ 音乐 / 酷狗音乐。派生自 NeteaseCloudMusicApiEnhanced/api-enhanced（MIT），在保留网易云接口的同时新增 QQ 音乐与酷狗音乐平台能力。",
   "scripts": {
     "dev": "nodemon app.js",

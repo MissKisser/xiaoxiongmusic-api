@@ -294,6 +294,7 @@ module.exports = async (query = {}) => {
   }
 
   const fileIds = []
+  const explicitFileIds = new Set()
   /** 实际定位到的歌单条目，用于删后按同一口径回查 */
   const targeted = []
   const missing = []
@@ -301,6 +302,7 @@ module.exports = async (query = {}) => {
     const song = songs[index]
     if (song.fileId) {
       fileIds.push(Number(song.fileId))
+      explicitFileIds.add(Number(song.fileId))
       continue
     }
     const hit =
@@ -365,8 +367,12 @@ module.exports = async (query = {}) => {
 
   let after
   try {
-    after = await waitListSongs(session, listid, (items) =>
-      targeted.every((row) => !isTargetPresent(items, row)),
+    after = await waitListSongs(
+      session,
+      listid,
+      (items) =>
+        !items.some((item) => explicitFileIds.has(Number(item.fileid || 0))) &&
+        targeted.every((row) => !isTargetPresent(items, row)),
     )
   } catch (err) {
     logger.warn('删歌后读回失败：', err.message || err)
@@ -376,8 +382,12 @@ module.exports = async (query = {}) => {
   }
 
   const still = targeted.filter((row) => isTargetPresent(after.items, row))
-  if (still.length > 0) {
-    return upstreamError(`删歌后读回校验失败：仍有 ${still.length} 首`)
+  const remaining =
+    still.length +
+    after.items.filter((item) => explicitFileIds.has(Number(item.fileid || 0)))
+      .length
+  if (remaining > 0) {
+    return upstreamError(`删歌后读回校验失败：仍有 ${remaining} 首`)
   }
 
   return success({

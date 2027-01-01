@@ -105,6 +105,26 @@ describe('QQ 音乐歌单写操作', () => {
       })
     })
 
+    it('取消收藏收到字符串 false 时确认成功，缺失时保持失败', async () => {
+      stubRoute('music.musicasset.PlaylistDetailWrite', 'DelSonglist', {
+        retCode: 0,
+        result: { dirId: 201, tid: 0 },
+      })
+      const playlistTracks = require('../platforms/qqmusic/modules/playlist_tracks')
+      const query = {
+        cookie: TEST_COOKIE,
+        like: true,
+        op: 'del',
+        songs: [{ id: 123 }],
+      }
+      stubRoute('music.musicasset.SongFavRead', 'IsSongFanById', {
+        m_fan: { 123: 'false' },
+      })
+      assert.strictEqual((await playlistTracks(query)).status, 200)
+      stubRoute('music.musicasset.SongFavRead', 'IsSongFanById', { m_fan: {} })
+      assert.strictEqual((await playlistTracks(query)).status, 502)
+    })
+
     it('取消红心后读回状态为 false 才判定成功', async () => {
       stubRoute('music.musicasset.PlaylistDetailWrite', 'DelSonglist', {
         retCode: 0,

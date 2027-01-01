@@ -255,9 +255,12 @@ module.exports = async (query = {}) => {
       // 红心路径按歌曲 id 读回红心状态判定写入结果。
       const status = await readSongFavStatus(targetIds, authSession)
       const expected = op === 'add'
-      const mismatched = targetIds.filter(
-        (id) => Boolean(status[String(id)]) !== expected,
-      )
+      const mismatched = targetIds.filter((id) => {
+        const value = status[String(id)]
+        return expected
+          ? ![true, 1, '1', 'true'].includes(value)
+          : ![false, 0, '0', 'false'].includes(value)
+      })
       if (mismatched.length > 0) {
         return failure(502, {
           code: 502,
