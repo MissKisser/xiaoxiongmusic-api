@@ -7,7 +7,11 @@
 ```
 docs/
 ├── docs.md                          ← 本文件，文档总览
-└── PLATFORM-EXTENSION-DESIGN.md     ← 三平台接口层改造方案（设计依据）
+├── PLATFORM-EXTENSION-DESIGN.md     ← 三平台接口层改造方案（设计依据）
+├── design/
+│   └── explicit-tag-design.md       ← 脏标（Explicit）归一化设计方案
+└── plans/
+    └── explicit-tag-plan.md         ← 脏标（Explicit）归一化实施计划
 ```
 
 ## 文档清单
@@ -15,6 +19,8 @@ docs/
 | 文档 | 说明 |
 |---|---|
 | `docs/PLATFORM-EXTENSION-DESIGN.md` | 把网易云 API 库升级为小熊音乐三平台（网易云 / QQ 音乐 / 酷狗）接口层的完整方案：与上游的关系、目录结构、**平台层契约**（所有实现者的唯一依据）、必须避开的坑、分阶段实施、验收标准 |
+| `docs/design/explicit-tag-design.md` | 三平台脏标（Explicit）归一化设计：上游实测字段依据、共享纯函数接口、QQ 13 模块与酷狗 9 模块接入清单、契约与验证策略 |
+| `docs/plans/explicit-tag-plan.md` | 脏标（Explicit）归一化分步实施计划：按共享工具、QQ 音乐、酷狗音乐、回归与实测抽样四步拆解的可执行任务与完整代码 |
 
 ## 相关资料（在「小熊音乐」工作区，不在本仓库）
 

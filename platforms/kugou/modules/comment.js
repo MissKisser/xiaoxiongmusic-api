@@ -15,6 +15,9 @@
  * - 响应没有 `data` 包装：`list` / `count` / `current_page` / `hot_word_list` 都在顶层。
  * - 错误码字段是 `err_code`（不是 `error_code`）。
  * - 匿名即可访问，凭据非必需。
+ *
+ * 发表评论走另一套协议（`/index.php?r=commentsv3/add`，需要登录态），
+ * 实现在同目录 comment_add.js，本文件按 `action` 分派。
  */
 
 const { kgGatewayRequest, kgErrorCode } = require('../core/request')
@@ -112,8 +115,13 @@ const normalizeComment = (raw) => {
 }
 
 /**
- * 读取酷狗评论
+ * 酷狗评论
+ *
+ * 不传 `action` 时读评论（保持既有行为）；传 `action=add` / `action=reply` 时发表评论，
+ * 由 comment_add 模块处理（发表与回复的协议口径见该文件）。
+ *
  * @param {Record<string, any>} [query] 调用参数
+ * @param {string} [query.action] 动作：add（发表）/ reply（回复），不传则读评论
  * @param {string} [query.mixsongid] 评论对象 id（album_audio_id 口径）
  * @param {string} [query.type] 评论对象类型：song / album / playlist
  * @param {number} [query.page] 页码，从 1 开始
@@ -121,6 +129,14 @@ const normalizeComment = (raw) => {
  * @returns {Promise<{ status: number, body: any, cookie: string[] }>} 统一响应
  */
 module.exports = async (query = {}) => {
+  const action = String(query.action || '')
+    .trim()
+    .toLowerCase()
+  if (action === 'add' || action === 'reply' || action === 'publish') {
+    const publishComment = require('./comment_add')
+    return publishComment(query)
+  }
+
   const id = resolveMixSongId(query)
   if (!id) {
     return badRequest(

@@ -1,5 +1,5 @@
 // 看广告免费听歌 - 领取免费听权益
-// 请求流程（基于逆向网易云音乐 v9.5.61 原生 Kotlin 源码，classes5/18/19.dex）：
+// 请求流程（对应客户端原生实现）：
 // 1. 从广告平台拉广告 → 用户看完/点击广告 → 获取 ad 对象的 extJson.contextInfo.req_id 作为 reqUid
 // 2. 调用本接口传入 reqUid 及相关权益参数，领取权益
 // 3. 服务器返回 gainFlag 等标识，用于展示领取结果
@@ -39,7 +39,7 @@ module.exports = async (query, request) => {
   const time = Date.now()
 
   // 从广告对象自动补齐请求字段。
-  // 实测 v9.5.61 真实 API 返回（/ad/get）确认的字段路径：
+  // 上游 /ad/get 响应中的字段路径：
   //   reqUid        = ad.extJson.contextInfo.req_id（真实响应中唯一存在）
   //   contextInfo   = ad.extJson.contextInfo（完整对象序列化）
   //   generalRightsInfo = ad.generalRightsInfo（字符串 JSON）
@@ -67,7 +67,7 @@ module.exports = async (query, request) => {
       const ad = Object.values(adRes?.body?.ads || {})[0]
       if (!ad) throw new Error('ads 为空（未登录或广告位无广告）')
 
-      // reqUid：真实 API 返回中 req_id 在 ad.extJson.contextInfo.req_id（实测 v9.5.61）
+      // reqUid：优先取 ad.extJson.contextInfo.req_id
       //   （逆向类字段 adExtMap/adLogId 在真实响应中不存在，仅作兜底）
       if (!reqUid) {
         const ext =
@@ -86,7 +86,7 @@ module.exports = async (query, request) => {
           adRes?.body?.extra?.reqId ||
           ''
       }
-      // contextInfo：真实 API 返回中在 ad.extJson.contextInfo（实测 v9.5.61）
+      // contextInfo：优先取 ad.extJson.contextInfo
       if (contextInfo === undefined) {
         const ext =
           typeof ad?.extJson === 'string'
@@ -108,7 +108,7 @@ module.exports = async (query, request) => {
             : JSON.stringify(ad.generalRightsInfo)
       }
       // 缓存广告下发的领取配置（后续用于兜底）
-      // 实测 v9.5.61：rightsGainMethod/rightsUpperLimit/qualified 等在
+      // rightsGainMethod/rightsUpperLimit/qualified 等字段在
       //   ad.generalRightsInfo（字符串）里，ad.listeningRightHintInfo 真实响应中不存在
       const hintCfg =
         typeof ad?.listeningRightHintInfo === 'string'

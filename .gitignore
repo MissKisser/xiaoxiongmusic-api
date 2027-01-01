@@ -12,3 +12,9 @@ anonymous_token
 IFLOW.md
 precompiled
 .local/
+
+# 本地文档目录（不匹配 public/docs/）
+/docs/
+
+# 发布凭据（敏感信息）
+release-credentials.json

@@ -193,7 +193,7 @@
       "label": "酷狗音乐",
       "prefix": "/kugou",
       "modulesDir": "platforms/kugou/modules",
-      "moduleCount": 30,
+      "moduleCount": 31,
       "modules": [
         {
           "key": "album",
@@ -224,6 +224,11 @@
           "key": "comment",
           "module": "comment",
           "route": "/kugou/comment"
+        },
+        {
+          "key": "comment/add",
+          "module": "comment_add",
+          "route": "/kugou/comment/add"
         },
         {
           "key": "daily/recommend",

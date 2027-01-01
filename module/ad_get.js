@@ -17,7 +17,7 @@ module.exports = async (query, request) => {
   try {
     if (raw?.ads) {
       const ad = Object.values(raw.ads)[0]
-      // 逆向 v9.5.61：客户端从 ad.adExtMap["req_id"] 取 reqUid
+      // 客户端从 ad.adExtMap["req_id"] 取 reqUid
       if (ad?.adExtMap) {
         if (typeof ad.adExtMap === 'string') {
           try {

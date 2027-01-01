@@ -573,15 +573,24 @@ async function serveNcmApi(options) {
 
   /** @type {import('express').Express & ExpressExtension} */
   const appExt = app
-  appExt.server = app.listen(port, host, () => {
-    console.log(`
+  await new Promise((resolve, reject) => {
+    const onError = (err) => {
+      reject(err)
+    }
+    const server = app.listen(port, host, () => {
+      server.removeListener('error', onError)
+      console.log(`
   ╔═╗╔═╗╦    ╔═╗╔╗╔╦ ╦╔═╗╔╗╔╔═╗╔═╗╔╦╗
   ╠═╣╠═╝║    ║╣ ║║║╠═╣╠═╣║║║║  ║╣  ║║
   ╩ ╩╩  ╩    ╚═╝╝╚╝╩ ╩╩ ╩╝╚╝╚═╝╚═╝═╩╝
     `)
-    logger.info(
-      `Server started successfully @ http://${host ? host : 'localhost'}:${port}`,
-    )
+      logger.info(
+        `Server started successfully @ http://${host ? host : 'localhost'}:${port}`,
+      )
+      resolve()
+    })
+    server.once('error', onError)
+    appExt.server = server
   })
 
   return appExt
